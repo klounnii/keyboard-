@@ -38,7 +38,10 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var keepLower = false   // Shift сняли вручную в начале фразы
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
-    static let stripHeight: CGFloat = KeyStyle.modern ? 46.5 : 45   // у родной от верха панели до клавиш 52 pt
+    /// Полоска подсказок. У родной клавиатуры iOS 26 от верха панели до клавиш 52 pt, но над чужой клавиатурой система
+    /// сама рисует ещё 17 pt стекла, куда рисовать нельзя. Поэтому своя полоска ниже на эти 17 pt. Лёжа стекла сверху нет.
+    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : 29.5 }
+    static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
     override init(frame: CGRect) {
@@ -51,7 +54,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let h = Brain.stripHeight
+        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: bounds.height < 215); keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
         panel?.frame = keys.frame
     }

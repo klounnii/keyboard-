@@ -13,7 +13,7 @@ final class FakeField: TextTarget {
 final class KeyboardTests: XCTestCase {
     var brain: Brain!, field: FakeField!
     override func setUp() {
-        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: 263)); field = FakeField(); brain.target = field
+        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: Brain.height(width: 393, compact: false))); field = FakeField(); brain.target = field
         var s = Settings(); s.keySound = false; brain.settings = s; brain.memory = Memory(); brain.keys.lang = .ru; brain.contextChanged(external: true)
     }
     func type(_ s: String) { for c in s { c == " " ? brain.press(.space, repeated: false) : brain.key(brain.keys.shift != .off ? c.uppercased() : String(c), tap: Keys.centers[brain.keys.lang]?[c]) } }
@@ -56,17 +56,31 @@ final class KeyboardTests: XCTestCase {
     /// Буква над верхним рядом видна целиком, а не прячется за клавишами.
     func testPopupOverTopRowIsFullSize() {
         brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
-        for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThan(h.height, 44, s); XCTAssertGreaterThanOrEqual(h.minY, -Brain.stripHeight, s); XCTAssertGreaterThanOrEqual(h.minX, 0, s); XCTAssertLessThanOrEqual(h.maxX, brain.bounds.width, s) }
+        for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThan(h.height, 44, s); XCTAssertGreaterThanOrEqual(h.minY, -brain.keys.frame.minY, s); XCTAssertGreaterThanOrEqual(h.minX, 0, s); XCTAssertLessThanOrEqual(h.maxX, brain.bounds.width, s) }
     }
     /// Размеры сняты по снимку родной клавиатуры iOS 26 на экране шириной 390 pt.
     func testSizesMatchApple() throws {
         guard KeyStyle.modern else { throw XCTSkip("размеры новой клавиатуры, iOS 26") }
-        brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.stripHeight + KeyboardView.height(width: 390, compact: false)); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
-        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY) }
+        brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.height(width: 390, compact: false)); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
+        let glass: CGFloat = 17   // столько стекла система сама рисует над чужой клавиатурой: измерено в симуляторе iOS 26
+        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY + glass) }   // от верха панели
         let want: [(KeyKind, CGRect)] = [(.char("й"), CGRect(x: 6.6, y: 52, width: 28.7, height: 43)), (.char("ф"), CGRect(x: 6.6, y: 106, width: 28.7, height: 43)), (.shift, CGRect(x: 6.6, y: 160, width: 28.7, height: 43)),
             (.page(.numbers), CGRect(x: 6.6, y: 214, width: 41.7, height: 43)), (.emoji, CGRect(x: 54.4, y: 214, width: 42, height: 43)), (.space, CGRect(x: 102.4, y: 214, width: 185.3, height: 43)), (.enter, CGRect(x: 293.7, y: 214, width: 90, height: 43))]
         for (k, w) in want { let r = f(k); for (a, b) in [(r.minX, w.minX), (r.minY, w.minY), (r.width, w.width), (r.height, w.height)] { XCTAssertEqual(a, b, accuracy: 0.35, "\(k) \(r)") } }
-        XCTAssertEqual(brain.bounds.height, 260, accuracy: 0.1)
+        XCTAssertEqual(brain.bounds.height + glass, 260, accuracy: 0.1)
+    }
+    /// Лёжа и на любом iPhone: клавиши одинаковые, ничего не вылезает за края, полоска не наезжает на клавиши.
+    func testLayoutFitsEveryScreen() {
+        for (w, compact) in [(320, false), (375, false), (393, false), (402, false), (440, false), (667, true), (750, true), (832, true)] as [(CGFloat, Bool)] {
+            brain.frame = CGRect(x: 0, y: 0, width: w, height: Brain.height(width: w, compact: compact)); brain.setNeedsLayout(); brain.layoutIfNeeded(); brain.keys.setNeedsLayout(); brain.keys.layoutIfNeeded()
+            XCTAssertEqual(brain.keys.bounds.height, KeyboardView.height(width: w, compact: compact), accuracy: 0.01, "\(w)"); XCTAssertEqual(brain.strip.frame.maxY, brain.keys.frame.minY)
+            let g = KeyboardView.grid(width: w, compact: compact)
+            for c in brain.keys.caps {
+                XCTAssertEqual(c.frame.height, g.pitch - g.gap, accuracy: 0.05, "\(w) \(c.kind)"); XCTAssertGreaterThan(c.frame.width, 18, "\(w) \(c.kind)")
+                XCTAssertGreaterThanOrEqual(c.frame.minX, 0); XCTAssertLessThanOrEqual(c.frame.maxX, w); XCTAssertLessThanOrEqual(c.frame.maxY, brain.keys.bounds.height - g.foot + 0.05)
+            }
+            for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThanOrEqual(h.minY, -brain.keys.frame.minY, "\(w) \(s)"); XCTAssertLessThanOrEqual(h.maxX, w, "\(w) \(s)") }
+        }
     }
     /// iOS не отдаёт расширению касания по прозрачным местам: заливка нужна во всех темах, иначе промежутки между клавишами мертвы.
     func testGapsBetweenKeysAreTouchable() {

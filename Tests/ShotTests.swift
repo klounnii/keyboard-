@@ -6,7 +6,7 @@ import KlavaCore
 final class ShotTests: XCTestCase {
     var brain: Brain!, field: FakeField!
     override func setUp() {
-        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: 263)); field = FakeField(); brain.target = field
+        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: Brain.height(width: 393, compact: false))); field = FakeField(); brain.target = field
         var s = Settings(); s.keySound = false; brain.settings = s; brain.memory = Memory(); brain.keys.lang = .ru; brain.contextChanged(external: true)
     }
     // Снимки экранов: CI складывает их в папку, чтобы вид можно было проверить глазами.
@@ -17,7 +17,7 @@ final class ShotTests: XCTestCase {
     }
     private func window() throws -> UIWindow { try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first) }
     func testKeyboardShots() throws {
-        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.stripHeight + KeyboardView.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
+        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
         brain.frame = host.bounds; host.addSubview(brain)
         for dark in [false, true] {
             host.backgroundColor = dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1); brain.systemDark = dark; let n = dark ? "dark" : "light"
@@ -27,7 +27,7 @@ final class ShotTests: XCTestCase {
             brain.keys.previewPopup("п"); snap("popup"); brain.keys.previewPopup("й"); snap("popup-top"); brain.keys.popup.isHidden = true; brain.keys.page = .numbers; snap("numbers"); brain.keys.page = .letters
             brain.keys.lang = .en; field.before = ""; brain.contextChanged(external: true); snap("en"); brain.keys.lang = .ru
         }
-        brain.strip.setTranslating(true, code: "en"); brain.strip.setTranslation("Hi! How are you? I think I will make it.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setTranslating(false, code: "en")
+        brain.strip.setTranslating(true, code: "en"); brain.strip.setTranslation("Hi! How are you? I think I will make it.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setTranslation("Hi! How are you? I think I will make it by seven, but do not wait for me if I am late.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate-long"); brain.strip.setTranslating(false, code: "en")
         brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick")
     }
     func testAppShots() throws {

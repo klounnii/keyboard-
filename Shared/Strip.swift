@@ -59,16 +59,19 @@ final class Strip: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let W = bounds.width, H = bounds.height, left: CGFloat = showsTranslate ? 42 : 0
+        // Низкая полоска iOS 26: содержимое чуть выше середины, ближе к строке подсказок Apple. Касания ловит вся высота.
+        let W = bounds.width, H = bounds.height, low = H < 40, lift: CGFloat = low ? 3 : 0, C = H - lift, left: CGFloat = showsTranslate ? 42 : 0
         translate.frame = CGRect(x: 4, y: 0, width: 38, height: H)
         invite.frame = bounds
         let w = (W - left) / 3
         for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: H) }
-        for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: H * 0.26, width: 1, height: H * 0.48) }
-        back.frame = CGRect(x: left + w + 3, y: 5, width: w - 6, height: H - 10); effect.frame = CGRect(x: left + w, y: 0, width: w, height: H)
+        let line = low ? C - 4 : H * 0.48, pad: CGFloat = low ? 0 : 5
+        for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: (C - line) / 2, width: 1, height: line) }
+        back.frame = CGRect(x: left + w + 3, y: pad, width: w - 6, height: C - pad * 2); effect.frame = CGRect(x: left + w, y: 0, width: w, height: C)
+        (slots + [translate, invite, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: 0, left: 0, bottom: lift, right: 0) }
         bar.frame = bounds
         langButton.frame = CGRect(x: 4, y: 0, width: 52, height: H); close.frame = CGRect(x: W - 40, y: 0, width: 38, height: H); paste.frame = CGRect(x: W - 76, y: 0, width: 36, height: H)
-        result.frame = CGRect(x: 58, y: 4, width: W - 138, height: H - 8); langs.frame = CGRect(x: 58, y: (H - 40) / 2, width: W - 100, height: 40)
+        result.frame = CGRect(x: 58, y: low ? 0 : 4, width: W - 138, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: (C - 40) / 2, width: W - 100, height: 40)
         result.titleEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
     }
 
@@ -105,7 +108,13 @@ final class Strip: UIView {
     /// Синяя галочка у готового перевода: коснись, и он встанет вместо текста.
     private static let insertIcon = UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))?.withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
     func setCode(_ c: String) { langButton.setTitle("→ " + c.prefix(2).uppercased(), for: .normal) }
-    func setTranslation(_ s: String, ready: Bool) { result.setTitle(s, for: .normal); result.setImage(ready ? Strip.insertIcon : nil, for: .normal); result.alpha = ready ? 1 : 0.55; result.isEnabled = ready; result.setTitleColor(style.text, for: .disabled) }
+    /// В низкой полоске две строки обычного размера не помещаются: длинный перевод показываем мельче, чтобы он был виден целиком.
+    private func fitResult() {
+        guard let t = result.title(for: .normal) else { return }
+        let big = UIFont.systemFont(ofSize: 15), room = result.bounds.width - 16 - (result.image(for: .normal) == nil ? 0 : 24)
+        result.titleLabel?.font = bounds.height < 40 && (t as NSString).size(withAttributes: [.font: big]).width > room ? .systemFont(ofSize: 11) : big
+    }
+    func setTranslation(_ s: String, ready: Bool) { defer { fitResult() }; result.setTitle(s, for: .normal); result.setImage(ready ? Strip.insertIcon : nil, for: .normal); result.alpha = ready ? 1 : 0.55; result.isEnabled = ready; result.setTitleColor(style.text, for: .disabled) }
 }
 
 /// Анимации исправленного слова: блик, дух, волна, сияние, искры.

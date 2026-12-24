@@ -75,7 +75,7 @@ final class PopupView: UIView {
     private var cellFrames: [CGRect] = []
     private(set) var head = CGRect.zero
     /// Сколько места есть над клавишами: буква верхнего ряда ложится поверх полоски подсказок.
-    static let room: CGFloat = Brain.stripHeight - 1
+    var room: CGFloat = 44
     override init(frame: CGRect) {
         super.init(frame: frame); isUserInteractionEnabled = false; layer.addSublayer(shape); addSubview(mark)
         mark.backgroundColor = .systemBlue; mark.layer.cornerRadius = 6
@@ -87,12 +87,13 @@ final class PopupView: UIView {
         let many = opts.count > 1, leftward = key.midX > bounds.midX, opts = leftward ? opts.reversed() : opts
         options = opts; labels.forEach { $0.removeFromSuperview() }; labels = []; cellFrames = []
         let cell = max(key.width + (many ? 4 : 0), many ? 36 : 0), pad: CGFloat = many ? 8 : 13
-        let headH = min(key.height + 11, key.minY + PopupView.room - 2), width = many ? cell * CGFloat(opts.count) + pad * 2 : key.width + pad * 2
+        // Над верхним рядом места мало: там буква не сжимается, а заходит на саму клавишу, её всё равно закрывает палец.
+        let headH = min(key.height + 11, max(key.minY + room - 2, 46)), width = many ? cell * CGFloat(opts.count) + pad * 2 : key.width + pad * 2
         var x = many ? (leftward ? key.maxX - width + pad : key.minX - pad) : key.midX - width / 2
         x = min(max(1, x), bounds.width - width - 1)
-        head = CGRect(x: x, y: max(-PopupView.room, key.minY - headH - 9), width: width, height: headH)
+        head = CGRect(x: x, y: max(-room, key.minY - headH - 9), width: width, height: headH)
         let r: CGFloat = 10, kr = style.radius, p = UIBezierPath()
-        let l = max(key.minX, head.minX), rr = min(key.maxX, head.maxX), neck = key.minY + 3
+        let l = max(key.minX, head.minX), rr = min(key.maxX, head.maxX), neck = min(max(key.minY + 3, head.maxY + 4), key.maxY - kr - 8)
         p.move(to: CGPoint(x: head.minX + r, y: head.minY))
         p.addLine(to: CGPoint(x: head.maxX - r, y: head.minY))
         p.addArc(withCenter: CGPoint(x: head.maxX - r, y: head.minY + r), radius: r, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
@@ -158,7 +159,7 @@ final class KeyboardView: UIView {
     /// клавиша 43 pt, зазор 11, снизу 3 — дальше сразу начинается системная панель с глобусом.
     struct Grid { var pitch: CGFloat, gap: CGFloat, foot: CGFloat; var height: CGFloat { pitch * 4 - gap / 2 + foot } }
     static func grid(width: CGFloat, compact: Bool) -> Grid {
-        if compact { return Grid(pitch: 40.5, gap: 7, foot: 3.5) }
+        if compact { return KeyStyle.modern ? Grid(pitch: 35.33, gap: 8, foot: 4) : Grid(pitch: 40.5, gap: 7, foot: 3.5) }
         if width >= 700 { return Grid(pitch: 65, gap: 11, foot: 5.5) }
         guard KeyStyle.modern else { return Grid(pitch: width >= 410 ? 56.5 : 54, gap: 11, foot: 5.5) }
         return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 5) : Grid(pitch: 54, gap: 11, foot: 3)
@@ -193,14 +194,14 @@ final class KeyboardView: UIView {
         let W = bounds.width, H = bounds.height; guard W > 0, H > 0 else { return }
         popup.frame = bounds
         let gap: CGFloat = KeyStyle.modern ? 6 : lang == .ru && page == .letters && W < 700 ? 5 : 6, rowH = pitch, vgap = Self.grid(width: W, compact: H < 180).gap
-        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = (KeyStyle.modern ? 6.5 : 3) - gap / 2, unit = (W - side * 2) / cols
+        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = (!KeyStyle.modern ? 3 : H < 180 ? 4 : 6.5) - gap / 2, unit = (W - side * 2) / cols
         var it = caps.makeIterator()
         for (y, row) in rows().enumerated() {
             var x = side
             var widths = [CGFloat](repeating: unit, count: row.count)
             if y == 3 {
                 // как у родной: ввод занимает две с половиной английские клавиши, 123 и смайлик делят такую же ширину
-                let letter = (W - side * 2) / 10 - gap, enter = letter * 2.5 + gap * 1.5, small = (enter + gap) / 2, n = row.count
+                let letter = (W - side * 2) / 10 - gap, enter = KeyStyle.modern && H < 180 ? letter * 2 + gap : letter * 2.5 + gap * 1.5, small = (enter + gap) / 2, n = row.count
                 for i in 0..<(n - 2) { widths[i] = small }
                 widths[n - 1] = enter + gap; widths[n - 2] = 0; widths[n - 2] = W - side * 2 - widths.reduce(0, +)
             } else if y == 2, page == .letters {

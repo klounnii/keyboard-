@@ -65,11 +65,32 @@ final class LiveTests: XCTestCase {
         if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
     }
 
-    /// Середины верхнего ряда и пробела от низа экрана: у «Клавы» они должны стоять там же, где у родной клавиатуры.
-    private func rows(_ who: String) -> (top: CGFloat, bottom: CGFloat)? {
-        let a = key("й"), b = key("Пробел"); guard a.waitForExistence(timeout: 4), b.exists else { print("LIVE \(who): клавиш не видно"); return nil }
-        let h = app.windows.firstMatch.frame.height; print("LIVE \(who): экран \(app.windows.firstMatch.frame.size), «й» \(a.frame), пробел \(b.frame)")
-        return (h - a.frame.midY, h - b.frame.midY)
+    /// Где стоит клавиатура, от низа экрана: верх всей панели, середины верхнего ряда и пробела.
+    private struct Place { var panel: CGFloat, top: CGFloat, bottom: CGFloat }
+    private func place(_ who: String) -> Place? {
+        let a = key("й"), b = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Пробел' OR identifier == 'space'")).firstMatch
+        guard a.waitForExistence(timeout: 4), b.exists, let s = try? app.snapshot() else { print("LIVE \(who): клавиш не видно"); tree(app, "нет клавиш: \(who)"); return nil }
+        let W = s.frame.width, H = s.frame.height; var top = H
+        func go(_ e: XCUIElementSnapshot) { let f = e.frame; if f.width > W * 0.9, abs(f.maxY - H) < 2, f.minY > H * 0.25 { top = min(top, f.minY) }; e.children.forEach(go) }
+        s.children.dropFirst().forEach(go)   // первое окно — само приложение, дальше окна клавиатуры
+        let p = Place(panel: H - top, top: H - a.frame.midY, bottom: H - b.frame.midY)
+        print("LIVE \(who): экран \(s.frame.size), панель \(p.panel), «й» \(a.frame), пробел \(b.frame)"); return p
+    }
+    /// «Клава» должна стоять там же, где родная клавиатура, и быть такой же высоты.
+    private func compare(_ how: String, _ apple: Place?, _ ours: Place?) {
+        guard let a = apple, let k = ours else { return XCTFail("\(how): не с чем сравнить") }
+        XCTAssertEqual(k.panel, a.panel, accuracy: 2, "\(how): высота панели не как у Apple"); XCTAssertEqual(k.top, a.top, accuracy: 1.5, "\(how): верхний ряд"); XCTAssertEqual(k.bottom, a.bottom, accuracy: 1.5, "\(how): нижний ряд")
+    }
+    private func lying(_ who: String) -> Place? { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("lying"); defer { XCUIDevice.shared.orientation = .portrait; sleep(2) }; return place(who + " лёжа") }
+    /// Открыть «Клаву» касанием по иконке. app.launch() ставит приложение заново, и симулятор на этом срывается.
+    private func openApp() -> Bool {
+        XCUIDevice.shared.press(.home); sleep(2); let icon = home.icons["Клава"]
+        for _ in 0..<4 where !(icon.exists && icon.isHittable) { home.swipeLeft(); sleep(1) }
+        guard icon.exists, icon.isHittable else { tree(home, "нет иконки"); shot("нет-иконки"); return false }
+        press(icon); guard app.wait(for: .runningForeground, timeout: 30) else { shot("не-открылась"); return false }
+        sleep(3); let f = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
+        guard f.waitForExistence(timeout: 10) else { tree(app, "нет поля"); return false }
+        press(f); sleep(3); return true
     }
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
     private func gaps() {
@@ -85,7 +106,8 @@ final class LiveTests: XCTestCase {
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()
-        app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start"); let apple = ours ? nil : rows("Apple")
+        guard openApp() else { return XCTFail("приложение не открылось") }
+        skipIntro(); shot("start"); let apple = ours ? nil : place("Apple"), appleLying = ours ? nil : lying("Apple")
         for _ in 0..<4 where !ours {
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
             press(g); sleep(3); skipIntro(); shot("globe")
@@ -93,7 +115,7 @@ final class LiveTests: XCTestCase {
         shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
-        if let k = rows("Клава"), let apple { XCTAssertEqual(k.top, apple.top, accuracy: 1.5, "верхний ряд не на высоте Apple"); XCTAssertEqual(k.bottom, apple.bottom, accuracy: 1.5, "нижний ряд не на высоте Apple") }
+        compare("стоя", apple, place("Клава"))
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
@@ -103,6 +125,9 @@ final class LiveTests: XCTestCase {
         let sp = key("Пробел")
         sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")
+        // обратно на русский и сравнить лёжа
+        let e = key("Пробел"); e.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: e.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(500_000)
+        compare("лёжа", appleLying, lying("Клава"))
         if ours { tree(app, "готово") }
     }
 }
