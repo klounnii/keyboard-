@@ -70,7 +70,16 @@ targets:
     sources: [Tests]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.klava.keys.tests } }
     dependencies: [{ target: Klava }]
+  KlavaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.klava.keys.uitests } }
+    dependencies: [{ target: Klava }]
 schemes:
+  Live:
+    build: { targets: { Klava: all, KlavaUITests: [test] } }
+    test: { targets: [KlavaUITests] }
   Klava:
     build: { targets: { Klava: all, KlavaTests: [test] } }
     test: { targets: [KlavaTests] }

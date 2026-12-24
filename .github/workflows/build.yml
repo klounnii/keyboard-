@@ -6,6 +6,7 @@ permissions: { contents: read }
 concurrency: { group: "ipa-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   ipa:
+    if: ${{ !contains(github.event.head_commit.message, '[live]') }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -17,6 +18,7 @@ jobs:
         if: always()
         with: { name: Klava-ipa, path: build/Klava.ipa, if-no-files-found: ignore }
   tests:
+    if: ${{ !contains(github.event.head_commit.message, '[live]') }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -28,15 +30,19 @@ jobs:
           set -o pipefail
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcodebuild test -project Klava.xcodeproj -scheme Klava -destination "id=$id" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|Test Case|Executed|\*\*" 
-      - name: Настоящая клавиатура рядом с родной
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 8
-        run: bash tools/live_shots.sh
-      - name: Снимки в журнал
-        if: always()
-        run: |
-          for f in shots/kb-*.png shots/live-*.png; do n=$(basename $f .png); sips -s format jpeg -s formatOptions 60 -Z 1500 $f --out /tmp/$n.jpg >/dev/null; base64 -i /tmp/$n.jpg | fold -w 2000 | sed "s/^/SHOT $n /"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: "shots/*.png", if-no-files-found: ignore }
+  # Сквозная проверка: клавиатура как расширение в симуляторе. Только для коммитов с [live] и ручного запуска.
+  live:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live]') }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: (which xcodegen || brew install --quiet xcodegen) && xcodegen generate
+      - run: bash tools/live_test.sh
+      - name: Снимки в журнал
+        if: always()
+        run: |
+          for f in shots/*.png; do n=$(basename $f .png); sips -s format jpeg -s formatOptions 60 -Z 1500 $f --out /tmp/$n.jpg >/dev/null; base64 -i /tmp/$n.jpg | fold -w 2000 | sed "s/^/SHOT $n /"; done

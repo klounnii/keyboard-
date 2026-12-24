@@ -203,7 +203,7 @@ final class KeyboardView: UIView {
             }
             var bg = letter ? style.key : style.special
             if c.kind == .enter, enterBlue { bg = .systemBlue; c.label.textColor = .white; c.icon.tintColor = .white }
-            if c.kind == .shift, shift != .off { bg = style.dark ? UIColor(white: 1, alpha: 0.85) : .white; c.icon.tintColor = .black }
+            if c.kind == .shift, shift != .off, !KeyStyle.modern { bg = style.dark ? UIColor(white: 1, alpha: 0.85) : .white; c.icon.tintColor = .black }
             c.backgroundColor = bg; c.setNeedsLayout()
         }
     }
@@ -211,10 +211,10 @@ final class KeyboardView: UIView {
     private static let grin: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 19.5, height: 19.5)).image { r in
         let c = r.cgContext, s: CGFloat = 19.5
         UIColor.black.setFill(); c.fillEllipse(in: CGRect(x: 0, y: 0, width: s, height: s)); c.setBlendMode(.clear)
-        for x in [0.33, 0.67] { c.fillEllipse(in: CGRect(x: s * x - 1.25, y: s * 0.27, width: 2.5, height: 3.6)) }
+        for x in [0.33, 0.67] { c.fillEllipse(in: CGRect(x: s * x - 1.35, y: s * 0.27, width: 2.7, height: 3)) }
         let m = UIBezierPath(); m.move(to: CGPoint(x: s * 0.2, y: s * 0.55)); m.addLine(to: CGPoint(x: s * 0.8, y: s * 0.55))
-        m.addCurve(to: CGPoint(x: s * 0.2, y: s * 0.55), controlPoint1: CGPoint(x: s * 0.76, y: s * 0.93), controlPoint2: CGPoint(x: s * 0.24, y: s * 0.93)); m.fill(with: .clear, alpha: 1)
-        c.setBlendMode(.normal); c.fill(CGRect(x: s * 0.26, y: s * 0.6, width: s * 0.48, height: 1.7))
+        m.addCurve(to: CGPoint(x: s * 0.2, y: s * 0.55), controlPoint1: CGPoint(x: s * 0.76, y: s * 1.0), controlPoint2: CGPoint(x: s * 0.24, y: s * 1.0)); m.fill(with: .clear, alpha: 1)
+        c.setBlendMode(.normal); c.fill(CGRect(x: s * 0.2, y: s * 0.64, width: s * 0.6, height: 0.9))
     }.withRenderingMode(.alwaysTemplate)
     private var naming = false, nameToken = 0
     /// Ненадолго показать на пробеле выбранный язык.
