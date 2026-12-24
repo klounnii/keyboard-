@@ -28,27 +28,35 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(text, want)
     }
 
-    private func enableInSettings() {
-        app.launch()
-        guard let b = find(app, ["Открыть настройки"], [.button]) else { tree(app, "нет кнопки настроек"); return }
-        press(b); _ = prefs.wait(for: .runningForeground, timeout: 10); sleep(3); shot("settings")
-        guard let row = find(prefs, ["Клавиатуры", "Keyboards"], [.button, .cell, .staticText], wait: 10) else { tree(prefs, "нет строки «Клавиатуры»"); return }
-        press(row); sleep(2)
-        let list = prefs.switches; print("LIVE переключатели:", list.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "-")" })
-        for i in 0..<2 {
-            let s = list.element(boundBy: i); guard s.waitForExistence(timeout: 4) else { tree(prefs, "нет переключателя \(i)"); break }
-            if s.value as? String != "1" { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
-            sleep(2)
-            for a in [prefs, home] { if let ok = find(a, ["Разрешить", "Allow"], [.button], wait: 2) { press(ok); sleep(2); break } }
+    /// Строка по началу названия, с прокруткой списка.
+    private func open(_ words: [String], _ step: String) -> Bool {
+        let p = NSCompoundPredicate(orPredicateWithSubpredicates: words.map { NSPredicate(format: "label BEGINSWITH %@ OR identifier == %@", $0, $0) })
+        for i in 0..<4 {
+            for t in [XCUIElement.ElementType.button, .cell, .staticText] {
+                let e = prefs.descendants(matching: t).matching(p).firstMatch
+                if e.waitForExistence(timeout: i == 0 ? 3 : 1), e.isHittable { press(e); sleep(2); return true }
+            }
+            prefs.swipeUp(); sleep(1)
         }
-        print("LIVE после:", list.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "-")" }); shot("enabled")
+        tree(prefs, "не найдено: \(step)"); shot("нет-\(step)"); return false
+    }
+    private func enableInSettings() {
+        prefs.launch(); sleep(3)
+        guard open(["com.apple.settings.general", "Основные", "General"], "general"), open(["Клавиатура", "Keyboard"], "keyboard"), open(["Клавиатуры", "Keyboards"], "keyboards"),
+              open(["Новые клавиатуры", "Add New Keyboard"], "add") else { return }
+        shot("list"); guard open(["Клава", "Klava"], "klava") else { return }
+        shot("added"); guard open(["Клава", "Klava"], "klava-row") else { return }
+        let s = prefs.switches.firstMatch; guard s.waitForExistence(timeout: 4) else { tree(prefs, "нет полного доступа"); return }
+        s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); sleep(2); shot("access")
+        for a in [prefs, home] { if let ok = find(a, ["Разрешить", "Allow"], [.button], wait: 2) { press(ok); sleep(2); break } }
+        print("LIVE полный доступ:", s.value ?? "-"); shot("enabled")
     }
 
     private func skipIntro() { if let c = find(app, ["Продолжить", "Continue"], [.button], wait: 3) { press(c); sleep(2) } }
 
     func testRealKeyboard() throws {
         continueAfterFailure = true
-        enableInSettings()
+        let direct = ProcessInfo.processInfo.environment["DIRECT"] != nil; if direct { n = 20 } else { enableInSettings() }
         app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start")
         for _ in 0..<4 where !ours {
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
@@ -56,7 +64,7 @@ final class LiveTests: XCTestCase {
         }
         shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
-        XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }
+        XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("Привет "); shot("fixed")
         type("какдела "); expect("Привет как дела "); shot("split")

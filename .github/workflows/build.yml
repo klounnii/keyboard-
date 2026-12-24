@@ -37,7 +37,7 @@ jobs:
   live:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live]') }}
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: (which xcodegen || brew install --quiet xcodegen) && xcodegen generate
