@@ -1,29 +1,68 @@
 import XCTest
 
-/// Клавиатура запускается системой как расширение, буквы нажимаются по одной.
+/// Весь путь пользователя: включить клавиатуру в Настройках, выбрать глобусом, печатать по одной букве.
 final class LiveTests: XCTestCase {
-    let app = XCUIApplication()
-    private func shot(_ n: String) {
-        let d = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()); try? XCUIScreen.main.screenshot().pngRepresentation.write(to: d.appendingPathComponent("live-\(n).png"))
+    let app = XCUIApplication(), prefs = XCUIApplication(bundleIdentifier: "com.apple.Preferences"), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private var n = 0
+
+    private func shot(_ name: String) {
+        n += 1; let d = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory())
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: d.appendingPathComponent("live-\(n)-\(name).png"))
     }
-    private var ours: Bool { app.buttons["Переводчик"].exists || app.buttons["Перевести с помощью Google"].exists }
-    private func tap(_ k: String) { let e = app.keys[k]; XCTAssertTrue(e.waitForExistence(timeout: 3), "нет клавиши \(k)"); if e.exists { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } }
-    private func type(_ s: String) { for c in s { tap(c == " " ? "Пробел" : String(c)) } }
+    private func tree(_ a: XCUIApplication, _ why: String) { print("TREE \(why)\n\(a.debugDescription)\nENDTREE") }
+    private func find(_ a: XCUIApplication, _ words: [String], _ types: [XCUIElement.ElementType] = [.any], wait: Double = 6) -> XCUIElement? {
+        let p = NSPredicate(format: "label IN %@ OR identifier IN %@", words, words), end = Date().addingTimeInterval(wait)
+        repeat { for t in types { let e = a.descendants(matching: t).matching(p).firstMatch; if e.exists { return e } }; usleep(300_000) } while Date() < end
+        return nil
+    }
+    private func press(_ e: XCUIElement) { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+
+    private var ours: Bool { app.buttons["Переводчик"].exists || app.buttons.matching(NSPredicate(format: "label CONTAINS 'помощью Google'")).firstMatch.exists }
+    private func key(_ k: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ AND elementType != %d", k, XCUIElement.ElementType.staticText.rawValue)).firstMatch }
+    private func type(_ s: String) {
+        for c in s { let k = key(c == " " ? "Пробел" : String(c)); guard k.waitForExistence(timeout: 3) else { return XCTFail("нет клавиши «\(c)»") }; press(k) }
+    }
+    private var text: String { let f = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch; return f.value as? String ?? "" }
+    private func expect(_ want: String) {
+        let end = Date().addingTimeInterval(3); while text != want, Date() < end { usleep(200_000) }
+        XCTAssertEqual(text, want)
+    }
+
+    private func enableInSettings() {
+        app.launch()
+        guard let b = find(app, ["Открыть настройки"], [.button]) else { tree(app, "нет кнопки настроек"); return }
+        press(b); _ = prefs.wait(for: .runningForeground, timeout: 10); sleep(3); shot("settings")
+        guard let row = find(prefs, ["Клавиатуры", "Keyboards"], [.button, .cell, .staticText], wait: 10) else { tree(prefs, "нет строки «Клавиатуры»"); return }
+        press(row); sleep(2)
+        let list = prefs.switches; print("LIVE переключатели:", list.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "-")" })
+        for i in 0..<2 {
+            let s = list.element(boundBy: i); guard s.waitForExistence(timeout: 4) else { tree(prefs, "нет переключателя \(i)"); break }
+            if s.value as? String != "1" { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+            sleep(2)
+            for a in [prefs, home] { if let ok = find(a, ["Разрешить", "Allow"], [.button], wait: 2) { press(ok); sleep(2); break } }
+        }
+        print("LIVE после:", list.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "-")" }); shot("enabled")
+    }
+
+    private func skipIntro() { if let c = find(app, ["Продолжить", "Continue"], [.button], wait: 3) { press(c); sleep(2) } }
 
     func testRealKeyboard() throws {
         continueAfterFailure = true
-        app.launchArguments = ["-try", ""]; app.launch(); sleep(4); shot("1-start")
-        for i in 0..<3 where !ours {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); shot("2-switch\(i)")
+        enableInSettings()
+        app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start")
+        for _ in 0..<4 where !ours {
+            guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
+            press(g); sleep(3); skipIntro()
         }
-        if !ours { print("LIVE", app.debugDescription.suffix(6000)) }
+        shot("klava")
+        if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }
-        let field = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
-        type("прмвет"); sleep(1); shot("3-typo"); type(" "); shot("4-fixed")
-        XCTAssertEqual(field.value as? String, "Привет ")
-        type("какдела "); sleep(1); shot("5-split"); XCTAssertEqual(field.value as? String, "Привет как дела ")
-        let space = app.keys["Пробел"]
-        space.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: space.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(400_000); shot("6-english")
-        XCTAssertTrue(app.keys["q"].waitForExistence(timeout: 2)); print("LIVE value:", field.value ?? "-")
+
+        type("прмвет"); sleep(1); shot("typo"); type(" "); expect("Привет "); shot("fixed")
+        type("какдела "); expect("Привет как дела "); shot("split")
+        let sp = key("Пробел")
+        sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
+        XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")
+        if ours { tree(app, "готово") }
     }
 }
