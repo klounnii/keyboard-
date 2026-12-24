@@ -32,7 +32,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 final class QuickPanel: UIView {
     var onChange: ((Settings) -> Void)?, onClose: (() -> Void)?
     private var settings = Settings(); private let scroll = UIScrollView(), done = UIButton(type: .system); private var chips: [UIButton] = []
-    private static let toggles: [(String, WritableKeyPath<Settings, Bool>)] = [("Пауза", \.paused), ("Опечатки", \.typos), ("Раскладка", \.layout), ("Слипшиеся слова", \.split), ("Запятые", \.commas), ("Большие буквы", \.sentence), ("Имена и города", \.names), ("Окончания", \.endings), ("Буква ё", \.yo), ("Подсказки", \.hints), ("Сокращения", \.readyShortcuts), ("Звук", \.keySound), ("Вибрация", \.haptics), ("Эконом-режим", \.eco)]
+    private static let toggles: [(String, WritableKeyPath<Settings, Bool>)] = [("Пауза", \.paused), ("Опечатки", \.typos), ("Раскладка", \.layout), ("Слипшиеся слова", \.split), ("Запятые", \.commas), ("Большие буквы", \.sentence), ("Имена и города", \.names), ("Окончания", \.endings), ("Буква ё", \.yo), ("Подсказки", \.hints), ("Сокращения", \.readyShortcuts), ("Звук", \.keySound), ("Вибрация", \.haptics), ("Эконом-режим", \.eco), ("Клавиша языка", \.globeKey)]
     override init(frame: CGRect) { super.init(frame: frame); addSubview(scroll); done.setTitle("Готово", for: .normal); done.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold); done.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside); addSubview(done) }
     required init?(coder: NSCoder) { fatalError() }
     func show(_ s: Settings, _ style: KeyStyle) {

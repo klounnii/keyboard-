@@ -115,7 +115,7 @@ struct MoreSettings: View {
             Form {
                 Section("Вид") {
                     Picker("Тема", selection: $m.settings.theme) { Text("Как в iOS").tag(Settings.Theme.system); Text("Тёмная").tag(Settings.Theme.dark); Text("Светлая").tag(Settings.Theme.light) }
-                    Row("Буква над клавишей", "", $m.settings.popups); Row("Эконом-режим", "Без анимации и обучения", $m.settings.eco); Row("Пауза", "Просто клавиатура, без исправлений", $m.settings.paused)
+                    Row("Буква над клавишей", "", $m.settings.popups); Row("Клавиша языка", "Без неё РУ и EN переключаются свайпом по пробелу", $m.settings.globeKey); Row("Эконом-режим", "Без анимации и обучения", $m.settings.eco); Row("Пауза", "Просто клавиатура, без исправлений", $m.settings.paused)
                 }
                 Section {
                     Row("Переводчик Google", "Кнопка слева над клавишами", $m.settings.translator)

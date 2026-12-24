@@ -15,7 +15,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         NSLayoutConstraint.activate([brain.leadingAnchor.constraint(equalTo: view.leadingAnchor), brain.trailingAnchor.constraint(equalTo: view.trailingAnchor), brain.topAnchor.constraint(equalTo: view.topAnchor), brain.bottomAnchor.constraint(equalTo: view.bottomAnchor), height])
         brain.onSystemKeyboards = { [weak self] in self?.advanceToNextInputMode() }
     }
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.reload(); traits(); brain.contextChanged(external: true); resize() }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.reload(); traits(); brain.contextChanged(external: true); resize() }
     override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); resize(); traits(); brain.contextChanged(external: true) }
     override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.persist(); brain.sound.stop() }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }

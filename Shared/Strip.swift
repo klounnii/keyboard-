@@ -8,6 +8,9 @@ final class Strip: UIView {
     var style = KeyStyle(dark: false) { didSet { recolor() } }
     var showsTranslate = true { didSet { translate.isHidden = !showsTranslate || translating; setNeedsLayout() } }
     private(set) var translating = false
+    /// Поле пустое: вместо подсказок одна строка по центру, как «Написать с помощью Siri» у Apple.
+    var invites = false
+    private let invite = UIButton(type: .system)
 
     private let translate = UIButton(type: .system), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
     private let back = UIView(), effect = EffectView()
@@ -17,7 +20,7 @@ final class Strip: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        back.layer.cornerRadius = 6; back.isHidden = true; addSubview(back)
+        back.layer.cornerRadius = KeyStyle.modern ? 9 : 6; back.isHidden = true; addSubview(back)
         for (i, s) in slots.enumerated() {
             s.titleLabel?.font = .systemFont(ofSize: 17); s.titleLabel?.lineBreakMode = .byTruncatingMiddle; s.titleLabel?.adjustsFontSizeToFitWidth = true; s.titleLabel?.minimumScaleFactor = 0.7
             s.addAction(UIAction { [weak self] _ in if let a = self?.actions[i] { self?.onTap?(a) } }, for: .touchUpInside); addSubview(s)
@@ -28,6 +31,7 @@ final class Strip: UIView {
             b.addAction(UIAction { [weak self] _ in self?.onTap?(t) }, for: .touchUpInside)
         }
         icon(translate, "character.bubble", "Переводчик", .translate); addSubview(translate)
+        icon(invite, "character.bubble", "Перевести с помощью Google", .translate, 19); invite.setTitle("  Перевести с помощью Google", for: .normal); invite.titleLabel?.font = .systemFont(ofSize: 17); invite.isHidden = true; addSubview(invite)
         icon(paste, "doc.on.clipboard", "Перевести скопированное", .pasteTranslate, 16); icon(close, "xmark.circle.fill", "Закрыть переводчик", .closeTranslate, 18)
         langButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
         langButton.addAction(UIAction { [weak self] _ in self?.langs.isHidden.toggle(); self?.result.isHidden = self?.langs.isHidden == false }, for: .touchUpInside)
@@ -49,6 +53,7 @@ final class Strip: UIView {
         back.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.22) : UIColor(white: 1, alpha: 0.9)
         lines.forEach { $0.backgroundColor = c.withAlphaComponent(0.18) }
         [translate, paste, close, langButton].forEach { $0.tintColor = c.withAlphaComponent(0.75) }
+        invite.tintColor = c.withAlphaComponent(0.6)
         langs.subviews.compactMap { $0 as? UIButton }.forEach { $0.tintColor = c }
         result.setTitleColor(c, for: .normal); result.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 1, alpha: 0.7)
     }
@@ -56,6 +61,7 @@ final class Strip: UIView {
         super.layoutSubviews()
         let W = bounds.width, H = bounds.height, left: CGFloat = showsTranslate ? 42 : 0
         translate.frame = CGRect(x: 4, y: 0, width: 38, height: H)
+        invite.frame = bounds
         let w = (W - left) / 3
         for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: H) }
         for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: H * 0.26, width: 1, height: H * 0.48) }
@@ -84,6 +90,8 @@ final class Strip: UIView {
         for k in [1, 0, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); titles[k] = t(i.element.text); actions[k] = .item(i.offset) }
         for (i, b) in slots.enumerated() { b.setAttributedTitle(titles[i], for: .normal); b.isHidden = translating || (i == 1 && effect.playing) }
         back.isHidden = marked < 0 || translating || effect.playing; lines.forEach { $0.isHidden = translating }
+        let quiet = invites && !translating && !effect.playing; invite.isHidden = !quiet; translate.isHidden = quiet || translating || !showsTranslate
+        if quiet { slots.forEach { $0.isHidden = true }; lines.forEach { $0.isHidden = true }; back.isHidden = true }
     }
     func celebrate(_ word: String, from old: String, _ s: Settings) {
         guard !translating, s.effect != .none, !s.eco else { return }
@@ -91,7 +99,7 @@ final class Strip: UIView {
         effect.play(word, from: old, s, base: style.text) { [weak self] in guard let self else { return }; self.slots[1].isHidden = self.translating; self.back.isHidden = self.marked < 0 || self.translating }
     }
     func setTranslating(_ on: Bool, code: String) {
-        translating = on; bar.isHidden = !on; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
+        translating = on; bar.isHidden = !on; if on { invite.isHidden = true }; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
         langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод появится здесь", ready: false); setCode(code)
     }
     func setCode(_ c: String) { langButton.setTitle("→ " + c.prefix(2).uppercased(), for: .normal) }

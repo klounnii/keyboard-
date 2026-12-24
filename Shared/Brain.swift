@@ -31,7 +31,8 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var keepLower = false   // Shift сняли вручную в начале фразы
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
-    static let stripHeight: CGFloat = 45
+    static let stripHeight: CGFloat = KeyStyle.modern ? 47 : 45
+    var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -51,7 +52,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     func reload() { memory = Store.load("memory", Memory()); stats = Store.load("stats", Stats()); settings = Store.settings(); corrector?.memory = memory }
     func persist() { guard dirty > 0 else { return }; dirty = 0; Store.save(memory, "memory"); Store.save(stats, "stats") }
     private func apply() {
-        corrector?.settings = settings; sound.configure(settings); keys.showsPopups = settings.popups; strip.showsTranslate = settings.translator; strip.setCode(settings.translateTo); theme()
+        corrector?.settings = settings; sound.configure(settings); keys.showsPopups = settings.popups; keys.showsGlobe = needsGlobe || settings.globeKey; strip.showsTranslate = settings.translator; strip.setCode(settings.translateTo); theme()
         if settings.haptics { haptic.prepare() }
     }
     private func theme() {
@@ -97,7 +98,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         let loud = e.fixes.contains { ![.sentence, .commas, .yo, .names].contains($0) }
         dirty += 1; stats.add { $0.fixes += 1; $0.words += 1; if e.fixes.contains(.shortcut) { $0.saved += max(0, e.shown.count - e.original.count) } }
         strip.celebrate(e.shown, from: e.original, settings); if loud { sound.playFix() }
-        if let l = e.switchTo { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang") }
+        if let l = e.switchTo { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang"); keys.announceLanguage() }
         return true
     }
     private func learn(_ before: String) {
@@ -130,12 +131,14 @@ final class Brain: UIView, KeyboardViewDelegate {
             if keys.shift == .on, wantsShift(t.before) { keepLower = true }
             keys.shift = keys.shift == .off ? .on : .off; if keys.shift == .on { keepLower = false }; refresh(); return
         case .page(let p): keys.page = p; return
-        case .globe: keys.lang = keys.lang.other; taps = []; UserDefaults.standard.set(keys.lang.rawValue, forKey: "lang")
+        case .globe: switchLanguage()
         case .emoji: closeWord(); emoji.reload(); emoji.isHidden = false; keys.isHidden = true; setNeedsLayout(); return
         case .char: return
         }
         updateShift(); refresh()
     }
+    func swipeSpace() { switchLanguage(); if settings.haptics { haptic.impactOccurred() }; updateShift(); refresh() }
+    private func switchLanguage() { keys.lang = keys.lang.other; taps = []; UserDefaults.standard.set(keys.lang.rawValue, forKey: "lang"); keys.announceLanguage() }
     func doubleShift() {
         if settings.undoShift, last != nil { undo(keepSeparator: true) } else { keys.shift = .locked }
     }
@@ -175,6 +178,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
+        strip.invites = settings.translator && t.before.isEmpty && t.after.isEmpty && undoWord == nil
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {

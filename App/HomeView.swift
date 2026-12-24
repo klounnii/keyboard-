@@ -5,6 +5,7 @@ import KlavaCore
 struct HomeView: View {
     @EnvironmentObject var m: Model
     @State private var text = ""
+    @FocusState private var focus: Bool
     var body: some View {
         NavigationStack {
             Form {
@@ -16,7 +17,7 @@ struct HomeView: View {
                         Button("Открыть настройки") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                     } header: { Text("Как включить") }
                 }
-                Section { TextField("Напиши: привет какдела", text: $text, axis: .vertical).lineLimit(2...5) } header: { Text("Попробовать") }
+                Section { TextField("Напиши: привет какдела", text: $text, axis: .vertical).lineLimit(2...5).focused($focus) } header: { Text("Попробовать") } footer: { Text("Свайп по пробелу меняет язык, долгое нажатие двигает курсор. Быстрые настройки: зажми 123.") }
                 Section {
                     LazyVGrid(columns: [GridItem(), GridItem()], spacing: 16) {
                         let t = m.stats.total
@@ -28,7 +29,7 @@ struct HomeView: View {
                     Chart(week, id: \.0) { d in BarMark(x: .value("День", d.0, unit: .day), y: .value("Исправления", d.1)).cornerRadius(4) }
                         .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) } }.frame(height: 150).padding(.vertical, 6)
                 }
-            }.navigationTitle("Клава")
+            }.navigationTitle("Клава").onAppear { if let i = CommandLine.arguments.firstIndex(of: "-try") { text = CommandLine.arguments.dropFirst(i + 1).first ?? ""; focus = true } }
         }
     }
     private var week: [(Date, Int)] {

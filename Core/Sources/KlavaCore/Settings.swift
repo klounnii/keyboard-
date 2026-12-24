@@ -27,7 +27,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var keySound = true, fixSound = false, soundPreset = "apple", volume = 0.6, pitch = 0.5, length = 1.0, liveliness = 0.3, lowSpace = true, haptics = false
     public var customSound: String? = nil
     // вид
-    public var theme = Theme.system, eco = false, popups = true
+    public var theme = Theme.system, eco = false, popups = true, globeKey = false
     // переводчик
     public var translator = true, translateTo = "en", googleKey = ""
     public var modified = 0.0

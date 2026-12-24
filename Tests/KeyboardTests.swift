@@ -27,6 +27,7 @@ final class KeyboardTests: XCTestCase {
     func testDoubleSpaceMakesPeriod() { type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on) }
     func testRawFieldIsUntouched() { brain.raw = true; brain.capitalization = .none; brain.contextChanged(external: true); type("прмвет "); XCTAssertEqual(field.before, "прмвет ") }
     func testManualLowercaseIsKept() { brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "да ") }
+    func testSwipeOnSpaceSwitchesLanguage() { brain.swipeSpace(); XCTAssertEqual(brain.keys.lang, .en); brain.swipeSpace(); XCTAssertEqual(brain.keys.lang, .ru); XCTAssertEqual(field.before, "") }
     func testCapsLockWithoutFix() { brain.doubleShift(); XCTAssertEqual(brain.keys.shift, .locked) }
 
     // Снимки экранов: CI складывает их в папку, чтобы вид можно было проверить глазами.
@@ -37,7 +38,7 @@ final class KeyboardTests: XCTestCase {
     }
     private func window() throws -> UIWindow { try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first) }
     func testKeyboardShots() throws {
-        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: 45 + KeyboardView.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
+        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.stripHeight + KeyboardView.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
         brain.frame = host.bounds; host.addSubview(brain)
         for dark in [false, true] {
             host.backgroundColor = dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1); brain.systemDark = dark; let n = dark ? "dark" : "light"
