@@ -14,7 +14,7 @@ struct HomeView: View {
                         Label("Настройки → Клавиатуры → включи «Клава»", systemImage: "1.circle.fill")
                         Label("Там же включи «Полный доступ»: он нужен для звука, вибрации, статистики и переводчика", systemImage: "2.circle.fill")
                         Label("В любом поле зажми глобус и выбери «Клава»", systemImage: "3.circle.fill")
-                        Text("Если открылась главная страница настроек: Основные → Клавиатура → Клавиатуры → Новые клавиатуры → «Клава»").font(.footnote).foregroundStyle(.secondary)
+                        Text("Если открылась главная страница настроек: Основные → Клавиатура → Клавиатуры → Новая клавиатура → «Клава»").font(.footnote).foregroundStyle(.secondary)
                         Button("Открыть настройки") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                     } header: { Text("Как включить") }
                 }

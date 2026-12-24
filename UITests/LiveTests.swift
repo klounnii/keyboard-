@@ -43,7 +43,7 @@ final class LiveTests: XCTestCase {
     private func enableInSettings() {
         prefs.launch(); sleep(3)
         guard open(["com.apple.settings.general", "Основные", "General"], "general"), open(["Клавиатура", "Keyboard"], "keyboard"), open(["Клавиатуры", "Keyboards"], "keyboards"),
-              open(["Новые клавиатуры", "Add New Keyboard"], "add") else { return }
+              open(["Новая клавиатура", "Новые клавиатуры", "Add New Keyboard"], "add") else { return }
         shot("list"); guard open(["Клава", "Klava"], "klava") else { return }
         shot("added"); guard open(["Клава", "Klava"], "klava-row") else { return }
         let s = prefs.switches.firstMatch; guard s.waitForExistence(timeout: 4) else { tree(prefs, "нет полного доступа"); return }
@@ -56,11 +56,11 @@ final class LiveTests: XCTestCase {
 
     func testRealKeyboard() throws {
         continueAfterFailure = true
-        let direct = ProcessInfo.processInfo.environment["DIRECT"] != nil; if direct { n = 20 } else { enableInSettings() }
+        enableInSettings()
         app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start")
         for _ in 0..<4 where !ours {
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
-            press(g); sleep(3); skipIntro()
+            press(g); sleep(3); skipIntro(); shot("globe")
         }
         shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
