@@ -92,14 +92,14 @@ final class KeyboardTests: XCTestCase {
     }
     /// Меню эмодзи против рамок родного на экране 402 pt (iOS 26) и 440 pt (iOS 27): ряды, колонки и разделы на тех же местах.
     func testEmojiMenuMatchesApple() throws {
-        guard KeyStyle.modern else { return }
-        let W: CGFloat = KeyStyle.latest ? 440 : 402, low: CGFloat = KeyStyle.latest ? 881 : 799   // низ нашего вида на экране
+        guard KeyStyle.modern else { return }; for big in KeyStyle.latest ? [false, true] : [false] {
+        let W: CGFloat = big ? 440 : 402, low: CGFloat = big ? 881 : 799   // низ нашего вида на экране
         brain.frame = CGRect(x: 0, y: 0, width: W, height: Brain.height(width: W, compact: false)); brain.compact = false; brain.press(.emoji, repeated: false)
         brain.frame.size.height += brain.extra; brain.layoutIfNeeded(); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.layoutIfNeeded(); let y0 = low - brain.bounds.height
         let first = e.convert(e.cellFrame(0, 0), to: brain).offsetBy(dx: 0, dy: y0), second = e.convert(e.cellFrame(6, 0), to: brain).offsetBy(dx: 0, dy: y0), smile = e.convert(e.cellFrame(0, 1), to: brain)
-        XCTAssertEqual(first.midX, KeyStyle.latest ? 28 : 26, accuracy: 0.6); XCTAssertEqual(first.midY, KeyStyle.latest ? 652 : 585, accuracy: 0.8)
-        XCTAssertEqual(second.midX, KeyStyle.latest ? 70 : 72, accuracy: 0.6); XCTAssertEqual(second.midY, KeyStyle.latest ? 692 : 623.7, accuracy: 0.8); XCTAssertEqual(smile.midX, KeyStyle.latest ? 300 : 316, accuracy: 0.6)
-        let f = e.fieldFrame; XCTAssertEqual(f.minY + y0, KeyStyle.latest ? 567 : 496, accuracy: 1); XCTAssertEqual(f.size, CGSize(width: W - 18, height: 40))
+        XCTAssertEqual(first.midX, big ? 28 : 26, accuracy: 0.6); XCTAssertEqual(first.midY, big ? 652 : 585, accuracy: 0.8)
+        XCTAssertEqual(second.midX, big ? 70 : 72, accuracy: 0.6); XCTAssertEqual(second.midY, big ? 692 : 623.7, accuracy: 0.8); XCTAssertEqual(smile.midX, big ? 300 : 316, accuracy: 0.6)
+        let f = e.fieldFrame; XCTAssertEqual(f.minY + y0, big ? 567 : 496, accuracy: 1); XCTAssertEqual(f.size, CGSize(width: W - 18, height: 40)); brain.closePanel(); brain.compact = nil }
     }
     func testEmojiOpensFast() {
         var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }
@@ -120,10 +120,10 @@ final class KeyboardTests: XCTestCase {
         guard KeyStyle.modern else { throw XCTSkip("размеры новой клавиатуры, iOS 26") }
         brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.height(width: 390, compact: false)); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
         let glass: CGFloat = 17   // столько стекла система сама рисует над чужой клавиатурой: измерено в симуляторе iOS 26
-        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY + glass + (KeyStyle.latest ? 4 : 0)) }   // от верха панели
+        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY + glass + (KeyStyle.latest ? 2 : 0)) }   // от верха панели
         let want: [(KeyKind, CGRect)] = [(.char("й"), CGRect(x: 6.6, y: 52, width: 28.7, height: 43)), (.char("ф"), CGRect(x: 6.6, y: 106, width: 28.7, height: 43)), (.shift, CGRect(x: 6.6, y: 160, width: 28.7, height: 43)),
             (.page(.numbers), CGRect(x: 6.6, y: 214, width: 41.7, height: 43)), (.emoji, CGRect(x: 54.4, y: 214, width: 42, height: 43)), (.space, CGRect(x: 102.4, y: 214, width: 185.3, height: 43)), (.enter, CGRect(x: 293.7, y: 214, width: 90, height: 43))]
-        for (k, w) in want { let r = f(k); for (a, b) in [(r.minX, w.minX), (r.minY, w.minY), (r.width, w.width), (r.height, w.height)] { XCTAssertEqual(a, b, accuracy: 0.35, "\(k) \(r)") } }
+        for (k, w) in want { let r = f(k), cut: CGFloat = KeyStyle.latest && w.minY > 200 ? 2 : 0; for (a, b) in [(r.minX, w.minX), (r.minY, w.minY), (r.width, w.width), (r.height, w.height - cut)] { XCTAssertEqual(a, b, accuracy: 0.35, "\(k) \(r)") } }
         XCTAssertEqual(brain.bounds.height + glass, KeyStyle.latest ? 253 : 260, accuracy: 0.1)   // в iOS 27 родная ниже на 7 pt
     }
     /// Лёжа и на любом iPhone: клавиши одинаковые, ничего не вылезает за края, полоска не наезжает на клавиши.
@@ -133,7 +133,7 @@ final class KeyboardTests: XCTestCase {
             XCTAssertEqual(brain.keys.bounds.height, KeyboardView.height(width: w, compact: compact), accuracy: 0.01, "\(w)"); XCTAssertEqual(brain.strip.frame.maxY, brain.keys.frame.minY)
             let g = KeyboardView.grid(width: w, compact: compact)
             for c in brain.keys.caps {
-                XCTAssertEqual(c.frame.height, g.pitch - g.gap, accuracy: 0.05, "\(w) \(c.kind)"); XCTAssertGreaterThan(c.frame.width, 18, "\(w) \(c.kind)")
+                XCTAssertEqual(c.frame.height, g.pitch - g.gap, accuracy: g.foot < 0 && c.frame.minY > g.pitch * 3 ? 2.05 : 0.05, "\(w) \(c.kind)"); XCTAssertGreaterThan(c.frame.width, 18, "\(w) \(c.kind)")
                 XCTAssertGreaterThanOrEqual(c.frame.minX, 0); XCTAssertLessThanOrEqual(c.frame.maxX, w); XCTAssertLessThanOrEqual(c.frame.maxY, brain.keys.bounds.height - g.foot + 0.05)
             }
             for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThanOrEqual(h.minY, -brain.keys.frame.minY, "\(w) \(s)"); XCTAssertLessThanOrEqual(h.maxX, w, "\(w) \(s)") }

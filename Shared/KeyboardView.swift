@@ -167,8 +167,8 @@ final class KeyboardView: UIView {
         if compact { return KeyStyle.latest ? Grid(pitch: 40, gap: 8, foot: 3) : KeyStyle.modern ? Grid(pitch: 35.33, gap: 8, foot: 4) : Grid(pitch: 40.5, gap: 7, foot: 3.5) }
         if width >= 700 { return Grid(pitch: 65, gap: 11, foot: 5.5) }
         guard KeyStyle.modern else { return Grid(pitch: width >= 410 ? 56.5 : 54, gap: 11, foot: 5.5) }
-        // iOS 27: последний ряд прижат к системной панели вплотную, ниже чужой клавиатуре места не дают
-        if KeyStyle.latest { return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 8) : Grid(pitch: 54, gap: 11, foot: 0) }
+        // iOS 27: на обычных экранах родной ряд с пробелом заходит на 3 pt ниже, чем пускают чужую клавиатуру. Ряды ставим как у Apple, а нижний на 2 pt короче.
+        if KeyStyle.latest { return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 8) : Grid(pitch: 54, gap: 11, foot: -2) }
         return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 5) : Grid(pitch: 54, gap: 11, foot: 3)
     }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { grid(width: width, compact: compact).height }
@@ -222,7 +222,7 @@ final class KeyboardView: UIView {
                 guard let c = it.next() else { return }
                 if y == 2, i == 1 || i == row.count - 1 { x += spare }
                 c.layer.cornerRadius = min(style.radius, (rowH - vgap) / 4)
-                c.frame = CGRect(x: x + gap / 2, y: CGFloat(y) * rowH + vgap / 2, width: w - gap, height: rowH - vgap)
+                c.frame = CGRect(x: x + gap / 2, y: CGFloat(y) * rowH + vgap / 2, width: w - gap, height: min(rowH - vgap, H - CGFloat(y) * rowH - vgap / 2))
                 c.hit = CGRect(x: i == 0 ? -10 : x, y: CGFloat(y) * rowH, width: w + (i == 0 ? x + 10 : 0) + (i == row.count - 1 ? 60 : 0), height: rowH + (y == 3 ? 30 : 0))
                 x += w; c.setNeedsLayout()
             }

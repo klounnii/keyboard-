@@ -164,7 +164,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     static func shape(width: CGFloat, compact: Bool) -> Shape {
         let top = Brain.glass(width: width, compact: compact) > 0 ? 0 : 10 as CGFloat
         if compact { return KeyStyle.latest ? Shape(tabs: 21, last: 64, pitch: 45.33, rows: 3, head: 30.5, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) : Shape(tabs: 19, last: 62.3, pitch: 45.33, rows: 3, head: 30, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) }
-        if KeyStyle.latest { return Shape(tabs: 24.5, last: 68.5, pitch: 40, rows: 5, head: 29, find: 36.5, col: 42, side: 7, between: 20, top: top) }
+        if KeyStyle.latest, width >= 410 { return Shape(tabs: 24.5, last: 68.5, pitch: 40, rows: 5, head: 29, find: 36.5, col: 42, side: 7, between: 20, top: top) }
         return Shape(tabs: 20.3, last: 59.3, pitch: 38.67, rows: 5, head: 31, find: 38, col: 46, side: 3, between: 14, top: top)
     }
     var compact = false { didSet { setNeedsLayout() } }
