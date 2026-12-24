@@ -103,37 +103,40 @@ final class KeyboardTests: XCTestCase {
     }
 
     // MARK: скопированное
-    private func copied(_ s: String?, count: Int, delay: Double = 0) -> () -> Int {
-        Clip.reset(); var reads = 0; brain.clip.source = .init(count: { count }, has: { s != nil }, read: { reads += 1; if delay > 0 { Thread.sleep(forTimeInterval: delay) }; return s }); return { reads }
-    }
+    private func copied(_ s: String?, count: Int) -> () -> Int { var reads = 0; brain.clip.source = .init(count: { count }, has: { s != nil }, read: { reads += 1; return s }); return { reads } }
     private func wait(_ ok: @escaping () -> Bool) { let end = Date().addingTimeInterval(3); while !ok(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } }
-    func testCopiedTextIsOfferedAndPasted() {
-        defer { Clip.reset(); brain.watchClipboard(false) }
-        let reads = copied("пойдём  в кинo?\nв 7", count: 5); brain.watchClipboard(true); wait { self.brain.strip.clip != nil }
-        XCTAssertEqual(brain.strip.clip, .init(text: nil, wide: true, denied: false)); XCTAssertEqual(reads(), 0, "без касания не читаем: iOS покажет вопрос")
-        type("ну "); brain.flush(); XCTAssertEqual(brain.strip.clip?.wide, false); brain.strip.onTap?(.clip); wait { self.field.before.count > 3 }
-        XCTAssertEqual(field.before, "ну пойдём  в кинo?\nв 7"); brain.flush(); XCTAssertNil(brain.strip.clip); XCTAssertEqual(reads(), 1)
-        brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertNil(brain.clip.offer, "второй раз то же самое не предлагаем")
+    private func watch() { brain.hasNetwork = true; brain.watchClipboard(true) }
+    func testCopiedTextIsPasted() {
+        Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
+        let reads = copied("пойдём  в кинo?\nв 7", count: 5); watch(); XCTAssertEqual(brain.strip.clip, .empty); wait { self.brain.strip.clip == .fresh }
+        XCTAssertEqual(brain.strip.clip, .fresh); XCTAssertEqual(reads(), 0, "без касания не читаем: iOS покажет вопрос")
+        type("ну "); brain.flush(); XCTAssertEqual(brain.strip.clip, .fresh); brain.strip.onTap?(.clip); wait { self.field.before.count > 3 }
+        XCTAssertEqual(field.before, "ну пойдём  в кинo?\nв 7"); XCTAssertEqual(brain.strip.clip, .old); XCTAssertEqual(reads(), 1)
+        type(" "); brain.strip.onTap?(.clip); wait { self.field.before.count > 25 }; XCTAssertEqual(field.before, "ну пойдём  в кинo?\nв 7 пойдём  в кинo?\nв 7", "вставить можно и ещё раз")
+        _ = copied("новое", count: 6); brain.clip.check(); wait { self.brain.strip.clip == .fresh }; XCTAssertEqual(brain.strip.clip, .fresh)
     }
     func testPastedWordIsNotCorrected() {
-        defer { Clip.reset(); brain.watchClipboard(false) }
-        _ = copied("прмвет", count: 9); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; brain.strip.onTap?(.clip); wait { !self.field.before.isEmpty }
+        Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
+        _ = copied("прмвет", count: 9); watch(); brain.strip.onTap?(.clip); wait { !self.field.before.isEmpty }
         type(" какдела "); XCTAssertEqual(field.before, "прмвет как дела ")
     }
-    /// Вставку разрешили насовсем: в кнопке сразу виден текст. Спросили — снова только «Вставить».
-    func testCopiedTextIsShownWhenAllowed() {
-        defer { Clip.reset(); brain.watchClipboard(false) }
-        _ = copied("раз", count: 1); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; brain.strip.onTap?(.clip); wait { self.field.before == "раз" }; XCTAssertTrue(brain.clip.free)
-        brain.clip.source = .init(count: { 2 }, has: { true }, read: { "два" }); brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertEqual(brain.clip.offer?.text, "два"); brain.strip.onTap?(.clip); XCTAssertEqual(field.before, "раздва")
-        brain.clip.source = .init(count: { 3 }, has: { true }, read: { Thread.sleep(forTimeInterval: 0.5); return nil }); brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertFalse(brain.clip.free)
-        brain.strip.onTap?(.clip); wait { self.brain.strip.clip?.denied == true }; XCTAssertEqual(brain.strip.clip?.denied, true); XCTAssertEqual(field.before, "раздва"); type("а"); brain.flush(); XCTAssertNil(brain.strip.clip)
+    func testRefusedPasteSaysWhatToDo() {
+        Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
+        var reads = 0; brain.clip.source = .init(count: { 3 }, has: { true }, read: { reads += 1; return nil }); watch(); brain.strip.onTap?(.clip); wait { reads > 1 }; brain.flush()
+        XCTAssertEqual(reads, 2, "отказ без вопроса: пробуем ещё раз на главном потоке"); XCTAssertNotNil(brain.strip.note); type("а"); brain.flush(); XCTAssertNil(brain.strip.note); XCTAssertEqual(field.before, "а")
+        brain.clip.source.read = { reads += 1; Thread.sleep(forTimeInterval: 0.5); return nil }; brain.strip.onTap?(.clip); wait { self.brain.strip.note != nil }; RunLoop.main.run(until: Date().addingTimeInterval(0.6)); XCTAssertEqual(reads, 3, "человек сам отказал: второй раз не спрашиваем")
     }
-    func testCopiedTextExpiresAndCanBeOff() {
-        defer { Clip.reset(); brain.watchClipboard(false) }
-        _ = copied("раз", count: 1); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; XCTAssertNotNil(brain.clip.offer)
-        brain.clip.now = { Date().timeIntervalSince1970 + 200 }; brain.clip.check(); wait { self.brain.clip.offer == nil }; XCTAssertNil(brain.clip.offer)
-        _ = copied("раз", count: 2); brain.watchClipboard(false); brain.settings.clipboard = false; brain.watchClipboard(true); RunLoop.main.run(until: Date().addingTimeInterval(0.2)); XCTAssertNil(brain.clip.offer)
-        brain.settings.clipboard = true; _ = copied(nil, count: 3); brain.watchClipboard(true); RunLoop.main.run(until: Date().addingTimeInterval(0.2)); XCTAssertNil(brain.clip.offer)
+    func testCopiedTextAgesAndCanBeOff() {
+        Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
+        _ = copied("раз", count: 1); watch(); wait { self.brain.strip.clip == .fresh }; brain.clip.now = { Date().timeIntervalSince1970 + 200 }; brain.clip.check(); wait { self.brain.strip.clip == .old }; XCTAssertEqual(brain.strip.clip, .old)
+        _ = copied(nil, count: 2); brain.clip.check(); wait { self.brain.strip.clip == .empty }; XCTAssertEqual(brain.strip.clip, .empty)
+        brain.settings.clipboard = false; brain.watchClipboard(true); XCTAssertNil(brain.strip.clip); brain.settings.clipboard = true; brain.hasNetwork = false; brain.watchClipboard(true); XCTAssertNil(brain.strip.clip, "без полного доступа буфер не читается")
+    }
+    /// Значки по бокам стоят зеркально и ровно по высоте, а подсказки делят место между ними поровну.
+    func testSideIconsAreSymmetric() {
+        defer { brain.watchClipboard(false) }; watch(); brain.layoutIfNeeded(); brain.strip.layoutIfNeeded(); let i = brain.strip.sideIcons, s = brain.strip.slotFrames, W = brain.strip.bounds.width
+        XCTAssertEqual(i.count, 2); XCTAssertEqual(i[0].midX, W - i[1].midX, accuracy: 0.01); XCTAssertEqual(i[0].minY, i[1].minY); XCTAssertEqual(i[0].height, i[1].height)
+        XCTAssertEqual(s[1].midX, W / 2, accuracy: 0.01); XCTAssertEqual(s[0].minX, W - s[2].maxX, accuracy: 0.01); for n in ["translate", "paste", "close"] { XCTAssertNotNil(EmojiIcons.image(n), n) }
     }
     func testEmojiOpensFast() {
         var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }

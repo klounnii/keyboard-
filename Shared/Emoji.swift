@@ -167,7 +167,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         var height: CGFloat { first + head + find + 20 + top }
     }
     static func shape(width: CGFloat, compact: Bool) -> Shape {
-        let top = Brain.glass(width: width, compact: compact) > 0 ? 0 : 10 as CGFloat
+        let top: CGFloat = 10
         if compact { return KeyStyle.latest ? Shape(tabs: 21, last: 64, pitch: 45.33, rows: 3, head: 30.5, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) : Shape(tabs: 19, last: 62.3, pitch: 45.33, rows: 3, head: 30, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) }
         // Разделы у Apple на 2,7 pt ниже, но там кружок выбранного срезал бы край нашего окна.
         return Shape(tabs: 15, last: 71, pitch: 52, rows: 4, head: 13, find: 35, col: 52, side: 7.2, between: 14, top: top, size: 36, titled: false)

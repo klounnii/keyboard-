@@ -18,7 +18,7 @@ final class LiveTests: XCTestCase {
     }
     private func press(_ e: XCUIElement) { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
 
-    private var ours: Bool { app.buttons["Переводчик"].exists || app.buttons.matching(NSPredicate(format: "label CONTAINS 'помощью Google'")).firstMatch.exists }
+    private var ours: Bool { app.buttons["Переводчик"].exists  }
     private func key(_ k: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ AND elementType != %d", k, XCUIElement.ElementType.staticText.rawValue)).firstMatch }
     private func type(_ s: String) {
         for c in s { let k = key(c == " " ? "Пробел" : String(c)); guard k.waitForExistence(timeout: 3) else { return XCTFail("нет клавиши «\(c)»") }; press(k) }
@@ -63,8 +63,8 @@ final class LiveTests: XCTestCase {
     private func paste() {
         UIPasteboard.general.string = "из буфера"
         guard let b = find(app, ["Вставить скопированное"], [.button], wait: 6) else { shot("нет-вставки"); return XCTFail("скопированное не предложено") }
-        shot("clip"); press(b); sleep(2); shot("clip-ask")
-        for a in [app, home] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 1) { print("LIVE iOS спросила о вставке"); press(ok); sleep(2); break } }
+        shot("clip"); press(b); sleep(2); shot("clip-ask"); print("LIVE \(clock) нажали вставку")
+        for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 12) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
         let end = Date().addingTimeInterval(8); while !text.contains("из буфера"), Date() < end { usleep(300_000) }
         shot("clip-done"); print("LIVE вставка:", text); XCTAssertTrue(text.hasSuffix("из буфера"), "не вставилось: \(text)"); type(" ")
     }
@@ -110,6 +110,14 @@ final class LiveTests: XCTestCase {
         let line = app.textFields.firstMatch, area = app.textViews.firstMatch; for _ in 0..<30 where !line.exists && !area.exists { sleep(1) }
         sleep(1); let f = line.exists ? line : area; guard f.exists else { tree(app, "нет поля"); shot("нет-поля"); return false }
         press(f); sleep(3); return true
+    }
+    private var clock: String { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f.string(from: Date()) }
+    /// Свернуть и вернуться с открытой клавиатурой: iOS при этом то рисует над чужой клавиатурой пустую полосу, то нет.
+    private func returns() {
+        func look(_ how: String) { if !key("й").waitForExistence(timeout: 2) { press(app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch); sleep(2) }; print("LIVE \(clock) \(how)"); _ = place(how); shot("back") }
+        print("LIVE \(clock) первое открытие")
+        for i in 1...2 { XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); look("после возврата \(i)") }
+        prefs.activate(); sleep(3); app.activate(); sleep(3); look("после другого приложения")
     }
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
     private func gaps() {
@@ -159,7 +167,7 @@ final class LiveTests: XCTestCase {
         shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
-        compare("стоя", apple, place("Клава"))
+        compare("стоя", apple, place("Клава")); returns()
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")

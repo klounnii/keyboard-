@@ -45,14 +45,11 @@ final class Brain: UIView, KeyboardViewDelegate {
     static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 410 ? 0 : 17 }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     // MARK: скопированное
-    let clip = Clip(); private var clipWide = true, clipDenied = false, watch: Timer?
+    let clip = Clip(); private var clipDenied = false, watch: Timer?
     /// Пока клавиатура на экране, следим, не скопировали ли что-нибудь.
     func watchClipboard(_ on: Bool) {
-        watch?.invalidate(); watch = nil; guard on, hasNetwork, settings.clipboard else { return }
-        clipWide = true; clip.check(); watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.clip.check() }
-    }
-    private func showClip() {
-        strip.clip = clipDenied ? .init(text: "Разреши вставку: Настройки → Клава", wide: true, denied: true) : settings.clipboard && draft == nil ? clip.offer.map { .init(text: $0.text, wide: clipWide, denied: false) } : nil
+        watch?.invalidate(); watch = nil; let can = on && hasNetwork && settings.clipboard; strip.clip = can ? clip.state : nil; guard can else { return }
+        clip.check(); watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.clip.check() }
     }
     private func pasteClip() {
         if !taps.isEmpty { closeWord() }; clip.take { [weak self] s in
@@ -63,13 +60,13 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Вставленное не исправляем: там может быть ссылка, логин или чужие слова.
     private var pasted = ""
     private func isPasted(_ b: String) -> Bool { !pasted.isEmpty && b.hasSuffix(pasted) }
-    private func typing() { clipDenied = false; if clip.offer != nil { clipWide = false } }
+    private func typing() { clipDenied = false }
 
     var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        clip.onChange = { [weak self] in self?.clipWide = true; self?.refresh() }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
+        clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
         if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
         keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
@@ -286,7 +283,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
-        showClip(); strip.invites = settings.translator && t.before.isEmpty && t.after.isEmpty && undoWord == nil
+        strip.note = clipDenied ? "Разреши вставку: Настройки → Клава" : nil
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {

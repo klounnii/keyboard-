@@ -7,16 +7,12 @@ final class Strip: UIView {
     var onTap: ((Tap) -> Void)?
     var style = KeyStyle(dark: false) { didSet { recolor() } }
     var showsTranslate = true { didSet { translate.isHidden = !showsTranslate || translating; setNeedsLayout() } }
+    /// Вставка скопированного, значок справа. nil — выключена, свежее скопированное значок показывает ярче.
+    var clip: Clip.State? { didSet { guard clip != oldValue else { return }; showPaste(from: oldValue) } }
+    /// Короткая подсказка вместо слов: например, что iOS не дала вставить.
+    var note: String? { didSet { if note != oldValue { noteLabel.text = note } } }
     private(set) var translating = false
-    /// Поле пустое: вместо подсказок одна строка по центру, как «Написать с помощью Siri» у Apple.
-    var invites = false
-    private let invite = UIButton(type: .system)
-    /// Скопированное: пока не начали печатать, кнопка во всю полоску, потом на месте первой подсказки.
-    struct ClipOffer: Equatable { let text: String?, wide: Bool, denied: Bool }
-    var clip: ClipOffer?
-    private let clipBack = UIView(), clipButton = UIButton(type: .custom); private var clipShown: ClipOffer?
-
-    private let translate = UIButton(type: .system), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
+    private let translate = UIButton(type: .system), insert = UIButton(type: .system), noteLabel = UILabel(), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
     private let back = UIView(), effect = EffectView()
     private var actions: [Tap?] = [nil, nil, nil], marked = -1, drawn = ["", "", ""]   // drawn: что уже нарисовано, чтобы не перекладывать кнопки зря
     // переводчик
@@ -29,17 +25,14 @@ final class Strip: UIView {
             s.titleLabel?.font = .systemFont(ofSize: 17); s.titleLabel?.lineBreakMode = .byTruncatingMiddle; s.titleLabel?.adjustsFontSizeToFitWidth = true; s.titleLabel?.minimumScaleFactor = 0.7
             s.addAction(UIAction { [weak self] _ in if let a = self?.actions[i] { self?.onTap?(a) } }, for: .touchUpInside); addSubview(s)
         }
-        clipBack.layer.cornerRadius = KeyStyle.modern ? 9 : 6; clipBack.isHidden = true; clipBack.isUserInteractionEnabled = false; addSubview(clipBack)
-        clipButton.titleLabel?.font = .systemFont(ofSize: 16); clipButton.titleLabel?.lineBreakMode = .byTruncatingMiddle
-        clipButton.addAction(UIAction { [weak self] _ in self?.onTap?(.clip) }, for: .touchUpInside); clipButton.isHidden = true; clipButton.accessibilityLabel = "Вставить скопированное"; addSubview(clipButton)
         lines.forEach(addSubview); effect.isUserInteractionEnabled = false; addSubview(effect)
-        func icon(_ b: UIButton, _ n: String, _ l: String, _ t: Tap, _ size: CGFloat = 18) {
-            b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: size)), for: .normal); b.accessibilityLabel = l
-            b.addAction(UIAction { [weak self] _ in self?.onTap?(t) }, for: .touchUpInside)
+        noteLabel.font = .systemFont(ofSize: 15); noteLabel.textAlignment = .center; noteLabel.adjustsFontSizeToFitWidth = true; noteLabel.minimumScaleFactor = 0.7; noteLabel.isHidden = true; addSubview(noteLabel)
+        func icon(_ b: UIButton, _ n: String, _ l: String, _ t: Tap) {
+            b.setImage(EmojiIcons.image(n), for: .normal); b.accessibilityLabel = l; b.addAction(UIAction { [weak self] _ in self?.onTap?(t) }, for: .touchUpInside)
         }
-        icon(translate, "character.bubble", "Переводчик", .translate); addSubview(translate)
-        icon(invite, "character.bubble", "Перевести с помощью Google", .translate, 19); invite.setTitle("  Перевести с помощью Google", for: .normal); invite.titleLabel?.font = .systemFont(ofSize: 17); invite.isHidden = true; addSubview(invite)
-        icon(paste, "doc.on.clipboard", "Перевести скопированное", .pasteTranslate, 16); icon(close, "xmark.circle.fill", "Закрыть переводчик", .closeTranslate, 18)
+        icon(translate, "translate", "Переводчик", .translate); addSubview(translate)
+        icon(insert, "paste", "Вставить скопированное", .clip); insert.isHidden = true; addSubview(insert)
+        icon(paste, "paste", "Перевести скопированное", .pasteTranslate); icon(close, "close", "Закрыть переводчик", .closeTranslate)
         langButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
         langButton.addAction(UIAction { [weak self] _ in self?.langs.isHidden.toggle(); self?.result.isHidden = self?.langs.isHidden == false }, for: .touchUpInside)
         result.titleLabel?.font = .systemFont(ofSize: 15); result.titleLabel?.numberOfLines = 2; result.titleLabel?.lineBreakMode = .byTruncatingHead; result.contentHorizontalAlignment = .left
@@ -60,44 +53,37 @@ final class Strip: UIView {
         back.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.22) : UIColor(white: 1, alpha: 0.9)
         lines.forEach { $0.backgroundColor = c.withAlphaComponent(0.18) }
         [translate, paste, close, langButton].forEach { $0.tintColor = c.withAlphaComponent(0.75) }
-        invite.tintColor = c.withAlphaComponent(0.6); clipBack.backgroundColor = back.backgroundColor; clipButton.tintColor = c; clipButton.setTitleColor(c, for: .normal); clipButton.setTitleColor(c, for: .disabled)
+        noteLabel.textColor = c.withAlphaComponent(0.6); paintPaste()
         langs.subviews.compactMap { $0 as? UIButton }.forEach { $0.tintColor = c }
         result.setTitleColor(c, for: .normal); result.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 1, alpha: 0.7)
     }
     override func layoutSubviews() {
         super.layoutSubviews()
         // Низкая полоска iOS 26: содержимое чуть выше середины, ближе к строке подсказок Apple. Касания ловит вся высота.
-        let W = bounds.width, H = bounds.height, low = H < 40, lift: CGFloat = low ? 3 : 0, C = H - lift, left: CGFloat = showsTranslate ? 42 : 0
-        translate.frame = CGRect(x: 4, y: 0, width: 38, height: H)
-        invite.frame = bounds
-        let w = (W - left) / 3
+        let W = bounds.width, H = bounds.height, low = H < 40, lift: CGFloat = low ? 3 : 0, C = H - lift, left: CGFloat = showsTranslate ? Strip.side : 0, right: CGFloat = clip == nil ? 0 : Strip.side
+        // Оба значка на одном расстоянии от краёв, над серединами крайних клавиш.
+        translate.frame = CGRect(x: 0, y: 0, width: Strip.side + 4, height: H); insert.frame = CGRect(x: W - Strip.side - 4, y: 0, width: Strip.side + 4, height: H)
+        noteLabel.frame = CGRect(x: left + 6, y: 0, width: W - left - right - 12, height: C)
+        let w = (W - left - right) / 3
         for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: H) }
         let line = low ? C - 4 : H * 0.48, pad: CGFloat = low ? 0 : 5
         for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: (C - line) / 2, width: 1, height: line) }
         back.frame = CGRect(x: left + w + 3, y: pad, width: w - 6, height: C - pad * 2); effect.frame = CGRect(x: left + w, y: 0, width: w, height: C)
-        placeClip()
-        (slots + [translate, invite, clipButton, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: 0, left: 0, bottom: lift, right: 0) }
+        (slots + [translate, insert, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: 0, left: 0, bottom: lift, right: 0) }
         bar.frame = bounds
-        langButton.frame = CGRect(x: 4, y: 0, width: 52, height: H); close.frame = CGRect(x: W - 40, y: 0, width: 38, height: H); paste.frame = CGRect(x: W - 76, y: 0, width: 36, height: H)
-        result.frame = CGRect(x: 58, y: low ? 0 : 4, width: W - 138, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: (C - 40) / 2, width: W - 100, height: 40)
+        langButton.frame = CGRect(x: 4, y: 0, width: 52, height: H); close.frame = insert.frame; paste.frame = CGRect(x: W - 84, y: 0, width: 36, height: H)
+        result.frame = CGRect(x: 58, y: low ? 0 : 4, width: W - 146, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: (C - 40) / 2, width: W - 146, height: 40)
         result.titleEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
     }
 
-    private static let clipIcon = UIImage(systemName: "doc.on.clipboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
-    private func placeClip() {
-        guard let o = clipShown else { return }
-        let W = bounds.width, H = bounds.height, low = H < 40, C = H - (low ? 3 : 0), left: CGFloat = showsTranslate ? 42 : 0, slot = (W - left) / 3, pad: CGFloat = low ? 0 : 5
-        let title = clipButton.title(for: .normal) ?? "", want = (title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 16)]).width + (o.denied ? 24 : 50)
-        let w = o.wide ? min(W - left - 12, max(want, 120)) : slot - 6
-        clipButton.frame = CGRect(x: o.wide ? left + (W - left - w) / 2 : left + 3, y: 0, width: w, height: H); clipBack.frame = CGRect(x: clipButton.frame.minX, y: pad, width: w, height: C - pad * 2)
-    }
-    /// Показать кнопку вставки, если сейчас не посреди слова. Отвечает, сколько подсказок она закрыла.
-    private func showClip(_ typed: String, _ undo: String?) -> ClipOffer? {
-        let o = typed.isEmpty && undo == nil && !translating && !effect.playing ? clip : nil; clipButton.isHidden = o == nil; clipBack.isHidden = o == nil
-        guard let o, o != clipShown else { if o == nil { clipShown = nil }; return o }
-        clipShown = o; clipButton.isEnabled = !o.denied; clipButton.setImage(o.denied ? nil : Strip.clipIcon, for: .normal)
-        let t = o.text.map { String($0.split { $0.isNewline || $0 == " " }.joined(separator: " ").prefix(80)) } ?? "Вставить"
-        clipButton.setTitle(o.denied ? t : " " + t, for: .normal); placeClip(); return o
+    /// Столько места у края занимает значок; его середина в 23 pt от края.
+    private static let side: CGFloat = 42
+    var sideIcons: [CGRect] { [translate.frame, insert.frame] }; var slotFrames: [CGRect] { slots.map(\.frame) }
+    private func paintPaste() { insert.tintColor = style.text.withAlphaComponent(clip == .fresh ? 1 : clip == .old ? 0.75 : 0.3) }
+    private func showPaste(from old: Clip.State?) {
+        insert.isHidden = clip == nil || translating; insert.isEnabled = clip != .empty; paintPaste(); if (old == nil) != (clip == nil) { setNeedsLayout() }
+        guard clip == .fresh, old != nil, !insert.isHidden else { return }   // только что скопировали: значок один раз подпрыгивает
+        insert.transform = CGAffineTransform(scaleX: 1.35, y: 1.35); UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 0.45, initialSpringVelocity: 0, options: .allowUserInteraction) { self.insert.transform = .identity }
     }
 
     /// undo — слово, которое можно вернуть; ghost — хвост, который допишет касание.
@@ -105,7 +91,7 @@ final class Strip: UIView {
         var titles: [NSAttributedString?] = [nil, nil, nil]; actions = [nil, nil, nil]; marked = -1; var ghost = false
         let f = UIFont.systemFont(ofSize: 17), c = style.text
         func t(_ x: String, _ a: CGFloat = 1) -> NSAttributedString { NSAttributedString(string: x, attributes: [.font: f, .foregroundColor: c.withAlphaComponent(a)]) }
-        var items = Array(s.items.enumerated()); let paste = showClip(s.typed, undo)
+        var items = Array(s.items.enumerated())
         if let undo { titles[0] = t("↩︎ " + undo); actions[0] = .undo }
         if let i = items.firstIndex(where: { $0.element.fix }) {
             if undo == nil || !s.typed.isEmpty { titles[0] = t("«" + s.typed + "»"); actions[0] = .typed }
@@ -115,19 +101,19 @@ final class Strip: UIView {
             titles[1] = m; ghost = true
             if let i = items.firstIndex(where: { $0.element.text == s.typed + g }) { actions[1] = .item(items[i].offset); items.remove(at: i) } else { titles[1] = nil; ghost = false }
         }
-        for k in paste == nil ? [1, 0, 2] : [1, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); titles[k] = t(i.element.text); actions[k] = .item(i.offset) }
+        for k in [1, 0, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); titles[k] = t(i.element.text); actions[k] = .item(i.offset) }
         for (i, b) in slots.enumerated() { let k = titles[i].map { "\($0.string)|\(ghost && i == 1)|\(style.dark)" } ?? ""; if drawn[i] != k { drawn[i] = k; b.setAttributedTitle(titles[i], for: .normal) }; b.isHidden = translating || (i == 1 && effect.playing) }
         back.isHidden = marked < 0 || translating || effect.playing; lines.forEach { $0.isHidden = translating }
-        let wide = paste?.wide == true, quiet = invites && !translating && !effect.playing && !wide; invite.isHidden = !quiet; if paste != nil { slots[0].isHidden = true }; translate.isHidden = quiet || translating || !showsTranslate
-        if quiet || wide { slots.forEach { $0.isHidden = true }; lines.forEach { $0.isHidden = true }; back.isHidden = true }
+        let told = note != nil && !translating && !effect.playing; noteLabel.isHidden = !told
+        if told { slots.forEach { $0.isHidden = true }; lines.forEach { $0.isHidden = true }; back.isHidden = true }
     }
     func celebrate(_ word: String, from old: String, _ s: Settings) {
         guard !translating, s.effect != .none, !s.eco else { return }
-        clipButton.isHidden = true; clipBack.isHidden = true; clipShown = nil; layoutIfNeeded(); slots[1].isHidden = true; back.isHidden = true
+        noteLabel.isHidden = true; layoutIfNeeded(); slots[1].isHidden = true; back.isHidden = true
         effect.play(word, from: old, s, base: style.text) { [weak self] in guard let self else { return }; self.slots[1].isHidden = self.translating; self.back.isHidden = self.marked < 0 || self.translating }
     }
     func setTranslating(_ on: Bool, code: String) {
-        translating = on; bar.isHidden = !on; if on { clipButton.isHidden = true; clipBack.isHidden = true; clipShown = nil; invite.isHidden = true }; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
+        translating = on; bar.isHidden = !on; noteLabel.isHidden = on || note == nil; insert.isHidden = on || clip == nil; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
         langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод сам встанет в поле", ready: false); setCode(code)
     }
     /// Синяя галочка: перевод набранного уже в поле. У скопированного текста она ставит перевод в поле по касанию.

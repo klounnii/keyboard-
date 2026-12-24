@@ -29,12 +29,11 @@ final class ShotTests: XCTestCase {
         }
         brain.strip.setTranslating(true, code: "en"); brain.strip.setDraft("привет, как дела", "", done: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setDraft("привет, как дела, я думаю, что успею к семи, но не жди меня, если я опоздаю", "", done: true); host.layoutIfNeeded(); save(host, "kb-translate-long"); brain.strip.setTranslating(false, code: "en")
         brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick"); brain.closePanel()
-        // скопированное: во всю полоску, с текстом и на месте первой подсказки
-        Clip.reset(); defer { Clip.reset() }; UserDefaults.standard.set(true, forKey: "clipFree"); brain.strip.setTranslating(false, code: "en")
-        func offered() { let end = Date().addingTimeInterval(3); while brain.clip.offer == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }; RunLoop.main.run(until: Date().addingTimeInterval(0.2)); host.layoutIfNeeded() }
-        field.before = ""; brain.clip.source = .init(count: { 1 }, has: { true }, read: { "Встречаемся в 19:00 у метро, не опаздывай пожалуйста" }); brain.watchClipboard(true); offered(); save(host, "kb-clip-text"); brain.watchClipboard(false)
-        Clip.reset(); brain.clip.source = .init(count: { 2 }, has: { true }, read: { nil }); brain.clip.check(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); offered(); save(host, "kb-clip-ask"); brain.key("д", tap: nil); brain.press(.space, repeated: false); RunLoop.main.run(until: Date().addingTimeInterval(1.2)); brain.contextChanged(external: true); offered(); save(host, "kb-clip-slot")
-        brain.clip.source = .init(count: { 2 }, has: { false }, read: { nil }); Clip.reset(); UserDefaults.standard.set(2, forKey: "clipDone"); brain.clip.check(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); field.before = ""; brain.contextChanged(external: true)
+        // значки по бокам: только что скопировали, буфер пуст, iOS не дала вставить
+        Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }; brain.strip.setTranslating(false, code: "en"); brain.hasNetwork = true; field.before = ""; brain.contextChanged(external: true)
+        func settled(_ n: String) { RunLoop.main.run(until: Date().addingTimeInterval(1)); brain.flush(); host.layoutIfNeeded(); save(host, "kb-side-" + n) }
+        brain.clip.source = .init(count: { 1 }, has: { true }, read: { nil }); brain.watchClipboard(true); settled("fresh"); brain.strip.onTap?(.clip); settled("denied")
+        field.before = "Ну чт"; brain.key("о", tap: nil); brain.clip.source.has = { false }; brain.clip.check(); settled("empty")
         for dark in [true, false] { brain.systemDark = dark; host.backgroundColor = dark ? UIColor(white: 0.12, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
             let h = host.frame.size.height; brain.press(.emoji, repeated: false); host.frame.size.height = h + brain.extra; brain.frame = host.bounds; host.layoutIfNeeded(); brain.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); save(host, "kb-emoji-\(dark ? "dark" : "light")")
             brain.closePanel(); host.frame.size.height = h; brain.frame = host.bounds; host.layoutIfNeeded() }

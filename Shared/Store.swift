@@ -1,8 +1,17 @@
 import Foundation
 import KlavaCore
+#if canImport(os)
+import os
+#endif
 
 /// Общее хранилище приложения и клавиатуры. Набранный текст остаётся на устройстве; в сеть ходит только переводчик, когда его открыли.
 enum Store {
+    /// Журнал для сквозного теста, только в отладочной сборке. Набранного текста в нём нет.
+    static func probe(_ s: String) {
+        #if DEBUG && canImport(os)
+        Logger(subsystem: "com.klava.probe", category: "k").notice("KLAVA-PROBE \(s, privacy: .public)")
+        #endif
+    }
     /// Подписыватели (AltStore, Sideloadly) меняют имя группы, поэтому берём его из подписи.
     static let group: String? = {
         var ids: [String] = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []

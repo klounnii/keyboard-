@@ -15,7 +15,7 @@ xcrun simctl ui "$id" appearance dark
 xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
 xcodebuild test-without-building -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd -parallel-testing-enabled NO 2>&1 | tee build/live.log | grep -E "error:|Test Case|Executed|LIVE|\*\*"; code=${PIPESTATUS[0]}
 sed -n '/TREE/,/ENDTREE/p' build/live.log | cut -c1-170 | head -900
-echo "== размещение"; xcrun simctl spawn "$id" log show --last 8m --style compact --predicate 'eventMessage CONTAINS "KLAVA-GEOM"' 2>/dev/null | grep -o "KLAVA-GEOM.*" | sort -u | head -20
+echo "== размещение"; xcrun simctl spawn "$id" log show --last 12m --style compact --predicate 'subsystem == "com.klava.probe"' 2>/dev/null | sed -nE 's/^[0-9-]+ ([0-9:.]+) .*KLAVA-PROBE/\1/; s/([0-9]+\.[0-9])[0-9]{2,}/\1/g; /вид|буфер|Notification/p' | cut -c1-1500 | head -${PROBE:-60}
 echo "== расширение в системе"; xcrun simctl spawn "$id" launchctl list 2>/dev/null | grep -i klava; xcrun simctl spawn "$id" defaults read -g AppleKeyboards
 xcrun simctl spawn "$id" log show --last 6m --style compact --predicate '(process CONTAINS "Klava" OR eventMessage CONTAINS "com.klava.keys.keyboard") AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "crash") AND NOT eventMessage CONTAINS "aptic"' 2>/dev/null | cut -c1-260 | head -40
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i klava; for f in ~/Library/Logs/DiagnosticReports/Klava*; do [ -f "$f" ] && head -c 6000 "$f"; done

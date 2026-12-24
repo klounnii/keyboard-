@@ -2,9 +2,12 @@ import UIKit
 
 /// Значки разделов в меню эмодзи: таких у системы для чужих клавиатур нет, поэтому рисуем. Обведены по родному меню на iPhone.
 /// Запись: `f` залить, `s <толщина>` обвести, `cf` и `cs` то же, но вырезать. Дальше путь: M L H V C Q Z, O — овал (центр, радиусы), R — скруглённый прямоугольник.
-/// Поле 390 единиц — это 26 pt.
+/// Поле 390 единиц — это 26 pt. Здесь же значки полоски над клавишами: одна толщина линий, один размер.
 enum EmojiIcons {
     static let paths: [String: String] = [
+        "translate": "s 23 M 52 98 H 212 ; s 23 M 132 62 V 98 ; s 23 M 178 98 C 164 150 122 196 58 222 ; s 23 M 92 134 C 112 176 146 204 188 216 ; s 23 M 186 334 L 262 156 L 338 334 ; s 23 M 212 276 H 312",
+        "paste": "s 23 M 140 84 H 122 Q 86 84 86 120 V 298 Q 86 334 122 334 H 268 Q 304 334 304 298 V 120 Q 304 84 268 84 H 250 ; s 23 R 140 56 110 56 18 ; s 23 M 140 190 H 250 ; s 23 M 140 246 H 210",
+        "close": "f O 195 195 135 135 ; cs 25 M 148 148 L 242 242 M 242 148 L 148 242",
         "sticker": "s 19 M 162 86 C 112 100 85 147 85 195 C 85 259 136 310 200 310 C 250 310 292 280 309 236 Q 313 225 304 216 L 178 90 Q 170 83 162 86 Z ; s 18 M 161 92 C 162 172 215 228 304 230",
         "clock": "s 19 O 195 195 110.5 110.5 ; s 19 M 195 122 V 200 H 134",
         "face": "f O 195 195 120 120 ; cf O 158 166 13 18 O 231 166 13 18 ; cf M 116 203 Q 195 213 275 203 C 270 247 240 278 195 278 C 150 278 121 247 116 203 Z ; f M 132 217 Q 195 226 259 217 L 251 237 Q 195 243 140 237 Z",
@@ -17,12 +20,14 @@ enum EmojiIcons {
         "flag": "s 18 M 99 302 V 108 C 99 90 120 89 145 91 C 190 95 225 115 270 108 Q 289 104 289 116 V 225 Q 289 238 270 241 C 225 246 190 222 150 222 C 125 222 110 224 99 227",
         "memoji": "f M 88 130 C 90 85 135 60 185 60 C 252 60 304 95 304 160 C 304 185 298 207 285 225 C 278 290 240 331 190 331 C 140 331 118 290 110 230 C 90 205 84 165 88 130 Z ; cs 7 M 115 175 C 118 160 130 152 145 148 C 156 144 166 136 171 127 ; cs 7 M 146 157 C 188 164 246 164 262 130 C 269 115 268 105 264 98 ; cs 7 M 267 135 C 276 150 279 160 279 175 ; cf M 150 251 C 120 241 99 225 101 199 C 103 182 125 178 137 190 C 145 174 168 170 177 188 C 187 210 170 236 150 251 Z ; cf M 231 251 C 261 241 282 225 280 199 C 278 182 256 178 244 190 C 236 174 213 170 204 188 C 194 210 211 236 231 251 Z ; cs 7 M 179 252 Q 191 264 204 252 ; cs 7 M 163 284 Q 190 302 218 284",
     ]
+    /// На сколько единиц сдвинуть, чтобы середина рисунка стояла там же, где у Apple.
+    private static let shift: [String: CGFloat] = ["sticker": -5, "dog": -4, "ball": -5, "city": -5, "bulb": -7, "heart": -7, "flag": 5, "memoji": -5]
     private static var made: [String: UIImage] = [:]
     static func image(_ name: String, side: CGFloat = 26) -> UIImage? {
         if let x = made[name] { return x }
         guard let s = paths[name] else { return nil }
         let x = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { r in
-            let c = r.cgContext; c.scaleBy(x: side / 390, y: side / 390); UIColor.black.set()
+            let c = r.cgContext; c.scaleBy(x: side / 390, y: side / 390); c.translateBy(x: shift[name] ?? 0, y: 0); UIColor.black.set()
             for part in s.components(separatedBy: " ; ") { draw(part.split(separator: " ").map(String.init), c) }
         }.withRenderingMode(.alwaysTemplate)
         made[name] = x; return x
