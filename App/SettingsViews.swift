@@ -10,7 +10,10 @@ struct Row: View {
 
 struct TextSettings: View {
     @EnvironmentObject var m: Model
-    @State private var word = "", short = "", full = "", black = ""
+    @State private var word = ""
+    @State private var short = ""
+    @State private var full = ""
+    @State private var black = ""
     private var note: String { switch m.settings.level { case .careful: return "Только явные опечатки"; case .balance: return "Подходит почти всем"; case .bold: return "Исправляет больше, но чаще придётся отменять" } }
     var body: some View {
         NavigationStack {
@@ -55,7 +58,8 @@ struct TextSettings: View {
 
 struct SoundSettings: View {
     @EnvironmentObject var m: Model
-    @State private var picking = false, error: String?
+    @State private var picking = false
+    @State private var error: String?
     private var synth: Bool { m.settings.soundPreset != "apple" }
     var body: some View {
         NavigationStack {
@@ -102,7 +106,8 @@ struct EffectPreview: UIViewRepresentable {
 
 struct MoreSettings: View {
     @EnvironmentObject var m: Model
-    @State private var tick = 0, wipe = false
+    @State private var tick = 0
+    @State private var wipe = false
     private let effects: [(Settings.Effect, String)] = [(.glint, "Блик"), (.ghost, "Дух"), (.wave, "Волна"), (.glow, "Сияние"), (.sparks, "Искры"), (.none, "Нет")]
     private let colors: [(String, Double)] = [("Небо", 0.6), ("Фиалка", 0.77), ("Маджента", 0.87), ("Малина", 0.96), ("Апельсин", 0.07), ("Трава", 0.33), ("Мята", 0.47)]
     var body: some View {

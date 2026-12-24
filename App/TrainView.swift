@@ -4,7 +4,9 @@ import KlavaCore
 
 struct TrainView: View {
     @EnvironmentObject var m: Model
-    @State private var result: Run?, running = false, game = false
+    @State private var result: Run?
+    @State private var running = false
+    @State private var game = false
     var body: some View {
         NavigationStack {
             Form {
@@ -45,7 +47,15 @@ struct TypingTest: View {
     let words: [String]; let done: (Run, [String: Int]) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Bool
-    @State private var i = 0, input = "", start: Date?, wordStart = Date(), speeds: [Int] = [], right = 0, wrong = 0, misses: [String: Int] = [:], ok: [Bool] = []
+    @State private var i = 0
+    @State private var input = ""
+    @State private var start: Date?
+    @State private var wordStart = Date()
+    @State private var speeds: [Int] = []
+    @State private var right = 0
+    @State private var wrong = 0
+    @State private var misses: [String: Int] = [:]
+    @State private var ok: [Bool] = []
     private func same(_ a: Character, _ b: Character) -> Bool { String(a).lowercased().replacingOccurrences(of: "ё", with: "е") == String(b).lowercased().replacingOccurrences(of: "ё", with: "е") }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -86,7 +96,13 @@ struct FallingGame: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Bool
     struct Drop: Identifiable { let id = UUID(); let word: String; let x: Double; var y = 0.0 }
-    @State private var drops: [Drop] = [], input = "", lives = 3, score = 0, over = false, last = Date(), spawn = 0.0
+    @State private var drops: [Drop] = []
+    @State private var input = ""
+    @State private var lives = 3
+    @State private var score = 0
+    @State private var over = false
+    @State private var last = Date()
+    @State private var spawn = 0.0
     @AppStorage("bestGame") private var best = 0
     private var level: Int { score / 10 + 1 }
     private let timer = Timer.publish(every: 1 / 30, on: .main, in: .common).autoconnect()
