@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.3"
+    CURRENT_PROJECT_VERSION: "4"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Manual
     ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -75,7 +75,7 @@ targets:
     platform: iOS
     sources: [UITests]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.klava.keys.uitests } }
-    dependencies: [{ target: Klava }]
+    # Без зависимости от Klava: иначе XCTest перед запуском ставит приложение заново, и симулятор на этом падает. Ставит его live_test.sh.
 schemes:
   Live:
     build: { targets: { Klava: all, KlavaUITests: [test] } }

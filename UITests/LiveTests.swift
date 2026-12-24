@@ -65,6 +65,12 @@ final class LiveTests: XCTestCase {
         if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
     }
 
+    /// Середины верхнего ряда и пробела от низа экрана: у «Клавы» они должны стоять там же, где у родной клавиатуры.
+    private func rows(_ who: String) -> (top: CGFloat, bottom: CGFloat)? {
+        let a = key("й"), b = key("Пробел"); guard a.waitForExistence(timeout: 4), b.exists else { print("LIVE \(who): клавиш не видно"); return nil }
+        let h = app.windows.firstMatch.frame.height; print("LIVE \(who): экран \(app.windows.firstMatch.frame.size), «й» \(a.frame), пробел \(b.frame)")
+        return (h - a.frame.midY, h - b.frame.midY)
+    }
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
     private func gaps() {
         func at(_ x: CGFloat, _ y: CGFloat) { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
@@ -79,7 +85,7 @@ final class LiveTests: XCTestCase {
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()
-        app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start")
+        app.terminate(); app.launchArguments = ["-try", ""]; app.launch(); sleep(4); skipIntro(); shot("start"); let apple = ours ? nil : rows("Apple")
         for _ in 0..<4 where !ours {
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
             press(g); sleep(3); skipIntro(); shot("globe")
@@ -87,6 +93,7 @@ final class LiveTests: XCTestCase {
         shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
+        if let k = rows("Клава"), let apple { XCTAssertEqual(k.top, apple.top, accuracy: 1.5, "верхний ряд не на высоте Apple"); XCTAssertEqual(k.bottom, apple.bottom, accuracy: 1.5, "нижний ряд не на высоте Apple") }
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")

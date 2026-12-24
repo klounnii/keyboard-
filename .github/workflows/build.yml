@@ -40,7 +40,10 @@ jobs:
   # Сквозная проверка: клавиатура как расширение в симуляторе. Только для коммитов с [live] и ручного запуска.
   live:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live]') }}
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, xcode-27] }   # iOS 26 и iOS 27
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4

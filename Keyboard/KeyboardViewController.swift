@@ -31,11 +31,18 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
     private func content(_ w: CGFloat) -> CGFloat { Brain.stripHeight + KeyboardView.height(width: w, compact: traitCollection.verticalSizeClass == .compact) }
+    #if DEBUG
+    private var geometry = ""   // для сквозного теста: где система разместила клавиатуру
+    #endif
     private func resize() {
         guard view.bounds.width > 0 else { return }
         let h = content(view.bounds.width), full = h + view.safeAreaInsets.bottom
         if body.constant != h { body.constant = h }
         if tall.constant != full { tall.constant = full }
+        #if DEBUG
+        let g = "KLAVA-GEOM вид \(view.bounds.size) отступы \(view.safeAreaInsets) окно \(view.window?.bounds.size ?? .zero) в окне \(view.convert(view.bounds, to: nil)) клавиши \(brain.frame)"
+        if g != geometry { geometry = g; NSLog("%@", g) }
+        #endif
     }
     override func traitCollectionDidChange(_ p: UITraitCollection?) { super.traitCollectionDidChange(p); if brain != nil { traits(); resize() } }
 
