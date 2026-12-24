@@ -2,19 +2,17 @@ import Foundation
 
 /// Слипшиеся слова, в том числе с опечатками и с буквой вместо пробела: «какдела», «понялчтткриво», «какмдела».
 /// Ищем самое вероятное разбиение: частоты и сочетания слов против цены опечаток и пропущенных пробелов. Всё в десятичных логарифмах.
-public struct Glue {
-    public static var now = Glue(), mode = 3
-    public init() {}
-    public var miss = 2.0          // пробел не нажался
-    public var slip = 1.6          // вместо пробела попали в букву над ним
-    public var typo = 0.9          // опечатка внутри слипшихся слов подозрительнее обычной
-    public var floor = -9.4, perLetter = 1.1, free = 6.0   // чем длиннее незнакомое слово, тем охотнее его делим
-    public var one = 0.6, two = 0.3, tail = 0.8   // короткие слова легко мерещатся в чужом, особенно на конце: «прикид у»
-    public var odd = 1.2, known2 = 5.0, known3 = 4.0   // «стр», «ул», «оп»
-    public var over = 0.0          // насколько лучше должно быть, чем одно слово с опечаткой
-    public var least = 3
-    public var rare = 2.2, end = 0.5, gate = 0.0   // последнее слово: начало какого слова ещё считаем началом, насколько слово должно быть похоже на законченное
-    public var width = 6, each = 6
+/// Числа подобраны на живых фразах: склеенных точно, с дрожью пальца и с буквой вместо пробела, и на чужих словах, которые резать нельзя.
+enum Glue {
+    static let miss = 2.0          // пробел не нажался
+    static let slip = 1.6          // вместо пробела попали в букву над ним
+    static let typo = 0.9          // опечатка внутри слипшихся слов подозрительнее обычной
+    static let floor = -9.4, perLetter = 1.1, free = 6.0, long = 0.7   // чем длиннее незнакомое слово, тем охотнее его делим
+    static let one = 0.6, two = 0.3, tail = 0.8            // короткие слова легко мерещатся в чужом, особенно на конце
+    static let odd = 1.2, known2 = 5.0, known3 = 4.0       // «стр», «ул», «оп»
+    static let width = 6, each = 6
+    /// Последнее слово без пробела: с какой длины, какое слово ещё может дописываться, насколько конец должен быть похож на конец.
+    static let least = 3, rare = 2.2, end = 0.5
 }
 
 extension Lexicon {
@@ -67,7 +65,7 @@ struct Seams {
     }
     /// Встречались ли эти слова рядом чаще, чем по опечатке.
     func seen(_ a: Int, _ b: Int) -> Bool { (lex.pairProbability(a, b) ?? 0) > Seams.rare }
-    nonisolated(unsafe) static var rare = 1e-4
+    static let rare = 1e-4
     func isVerb(_ i: Int) -> Bool {
         var w = lex.word(i).replacingOccurrences(of: "ё", with: "е"); guard lex.lang == .ru, w.count > 3 else { return false }
         if w.hasSuffix("ся") || w.hasSuffix("сь") { w = String(w.dropLast(2)); if w.hasSuffix("т") || w.hasSuffix("ь") || w.hasSuffix("л") { return true } }
@@ -84,9 +82,9 @@ struct Seams {
 extension Corrector {
     /// Самое вероятное разбиение на два слова и больше. typo — оценка лучшего одного слова: там та же вероятность плюс 9.
     func unglue(_ code: [UInt8], _ lex: Lexicon, _ near: Near, taps: [Tap]?, over typo: Double?) -> [Int]? {
-        let n = code.count, g = Glue.now; guard n >= 5, n <= 26 else { return nil }
+        let n = code.count, g = Glue.self; guard n >= 5, n <= 26 else { return nil }
         // Хуже этого разбиение не нужно: слово либо чужое, либо в нём просто опечатка. Дальше вероятность только падает, поэтому слабые пути бросаем сразу.
-        let need = max(g.floor - g.perLetter * max(0, Double(n) - g.free), (typo ?? -99) - 9 + g.over)
+        let need = max(g.floor - g.perLetter * max(0, Double(n) - g.free) - g.long * max(0, Double(n) - 10), (typo ?? -99) - 9)
         struct Way { var words: [Int], near: Near, score: Double, slip = false }; let seams = seams(lex)
         let good = taps?.count == n ? taps : nil, above = Set((lex.lang == .ru ? "чсмитьб" : "xcvbnm").compactMap { lex.encode(String($0))?.first })
         /// Цена буквы вместо пробела: чем ниже по клавише пришлось касание, тем вероятнее, что целились в пробел.
@@ -151,14 +149,15 @@ extension Corrector {
     /// Человек остановился, не поставив пробел: последнее слово перед отправкой. Исправляем, только если это точно не середина слова.
     public func finish(_ before: String, taps: [Tap]? = nil, keepLower: Bool = false) -> Edit? {
         let typed = String(before.reversed().prefix(while: Corrector.isWordChar).reversed()), low = typed.lowercased()
-        guard typed.count >= Glue.now.least, typed.count <= 28, let l = Corrector.script(typed), !isKnown(low, l), let code = lexicon(l).encode(low) else { return nil }
-        let lex = lexicon(l); guard !lex.prefixRange(code).contains(where: { lex.zipf($0) > Glue.now.rare }) else { return nil }
+        guard typed.count >= Glue.least, typed.count <= 28, let l = Corrector.script(typed), !isKnown(low, l), let code = lexicon(l).encode(low) else { return nil }
+        let lex = lexicon(l); guard !lex.prefixRange(code).contains(where: { lex.zipf($0) > Glue.rare }) else { return nil }
         guard let e = evaluate(before, taps: taps, keepLower: keepLower), e.switchTo == nil, e.fixes.contains(.typo) || e.fixes.contains(.split) else { return nil }
-        let whole = String(before.dropLast(e.delete)) + e.insert, next = nextLetters(whole, lang: l); guard Double(next.end) > Glue.now.end else { return nil }
+        if low.hasPrefix(e.shown.lowercased()), low.last != e.shown.lowercased().last { return nil }   // «какд» — может быть, начато «какдела»
+        let whole = String(before.dropLast(e.delete)) + e.insert, next = nextLetters(whole, lang: l); guard Double(next.end) > Glue.end else { return nil }
         if e.fixes.contains(.typo), let id = lex.find(e.shown.lowercased()) {
             let own = lex.search(code, maxCost: maxCost(code.count, taps?.count == code.count), costs: KeyCosts(lex, taps: taps, typed: code.count)).first { $0.id == id }.map { lex.zipf(id) - Double($0.cost) * tuning.lambda } ?? 0
-            guard own > lex.open(code, maxCost: maxCost(code.count, taps?.count == code.count), costs: KeyCosts(lex, taps: taps, typed: code.count), lambda: tuning.lambda) + Glue.now.gate else { return nil }
+            guard own > lex.open(code, maxCost: maxCost(code.count, taps?.count == code.count), costs: KeyCosts(lex, taps: taps, typed: code.count), lambda: tuning.lambda) else { return nil }
         }
-        return commit(before, taps: taps, keepLower: keepLower)
+        return settle(before, e, taps)
     }
 }

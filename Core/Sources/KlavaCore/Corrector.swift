@@ -110,7 +110,10 @@ public final class Corrector {
     // MARK: слово закончено
     /// Вызывается перед вставкой пробела или знака. `before` — текст до курсора.
     public func commit(_ before: String, taps: [Tap]? = nil, keepLower: Bool = false) -> Edit? {
-        let e = evaluate(before, taps: taps, keepLower: keepLower)
+        settle(before, evaluate(before, taps: taps, keepLower: keepLower), taps)
+    }
+    /// Исправление принято: запоминаем, что понадобится, если его отменят или следующее слово изменит выбор.
+    func settle(_ before: String, _ e: Edit?, _ taps: [Tap]?) -> Edit? {
         if !placing.isEmpty { placed = placing; placedNext = placingNext }
         again = again.compactMapValues { $0 > 1 ? $0 - 1 : nil }
         if !insisted.isEmpty { memory.accept(insisted); memory.reject([insisted]); again[insisted] = nil; insisted = "" }
@@ -222,6 +225,15 @@ public final class Corrector {
                 else if p.after == " ", let w = fixPrevious(p.word, now.count > 1 && now[1].after == " " ? now[1].word : nil, core) { head = String(head.dropLast(p.word.count + 1)) + w + " "; fixes.append(.previous); keys.append(p.word.lowercased()) }
             }
             if settings.commas, let (h, k) = fixCommas(head, core.split(separator: " ").first.map(String.init) ?? core) { head = h; fixes.append(.commas); keys += k }
+            if settings.commas, core.contains(" ") {   // слипшиеся слова разделили: запятая могла понадобиться и между ними
+                var all = head
+                for (i, w) in core.split(separator: " ").enumerated() {
+                    if i > 0 { all += " "; if let (h, k) = fixCommas(all, String(w)) { all = h; keys += k; if !fixes.contains(.commas) { fixes.append(.commas) } } }
+                    all += w
+                }
+                if !all.hasPrefix(head) { head = String(head.dropLast()) + ", " }
+                core = String(all.dropFirst(head.count))
+            }
         }
 
         guard !fixes.isEmpty else { return nil }
@@ -290,7 +302,6 @@ public final class Corrector {
     }
     func maxCost(_ n: Int, _ touch: Bool) -> Float { 1.1 * (n == 1 ? (touch ? 0.95 : 0) : n == 2 ? (touch ? 0.95 : 0) : n == 3 ? (touch ? 1.1 : 0.95) : n <= 5 ? 1.35 : n <= 8 ? 2.05 : 2.6) }
 
-    public func debug(_ w: String, _ taps: [Tap]?) -> String { guard let c = ru.encode(w) else { return "" }; return candidates(c, ru, Near(ru.start), taps: taps).prefix(5).map { "\(ru.word($0.id)) \(String(format: "%.2f/%.2f", $0.score, $0.cost)) \(ru.flags($0.id).contains(.rude))" }.joined(separator: "; ") } // ВРЕМЕННО
     private typealias Candidate = (id: Int, score: Double, cost: Float)
     private func candidates(_ code: [UInt8], _ lex: Lexicon, _ near: Near, taps: [Tap]?) -> [Candidate] {
         let costs = KeyCosts(lex, taps: taps, typed: code.count), lam = tuning.lambda
@@ -332,7 +343,7 @@ public final class Corrector {
         guard let code = lex.encode(low), !Rules.isPlayful(low) else { return nil }
         /// Слипшиеся слова с опечатками. Одно слово с опечаткой выигрывает, если оно вероятнее.
         func unglued(_ typo: Double?) -> (String, Fix)? {
-            guard settings.split, Glue.mode > 0, let u = unglue(code, lex, near, taps: taps, over: typo) else { return nil }
+            guard settings.split, let u = unglue(code, lex, near, taps: taps, over: typo) else { return nil }
             if lex.lang == .ru, Rules.isRude(low), u.contains(where: { seams(lex).preps.contains($0) || seams(lex).negs.contains($0) || lex.len($0) == 1 && $0 != seams(lex).me }) { return nil }   // «заебал» — не «за ебал»
             found = nil; return (u.map { pretty($0, lex) }.joined(separator: " "), .split)
         }
@@ -374,9 +385,8 @@ public final class Corrector {
             }
             if let b = cs.first, !lex.flags(b.id).contains(.rude) { keep(low, typo?.0 ?? low, near, lex, cs, own: typo == nil ? (nil, max(t.floor, b.score) + 0.3) : nil) }
         }
-        if Glue.mode == 3, let u = unglued(typo?.1) { return u }
-        if settings.split, Glue.mode != 1, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
-        if Glue.mode != 3, let u = unglued(typo?.1) { return u }
+        if let u = unglued(typo?.1) { return u }
+        if settings.split, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
         return typo.map { ($0.0, .typo) }
     }
 
