@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-xcodebuild build -project Klava.xcodeproj -scheme Klava -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error:" build/xcode.log | sort -u; tail -5 build/xcode.log; exit 1; }
+xcodebuild build -project Klava.xcodeproj -scheme Klava -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -nE "error|crash|Stack dump|Assertion|signal" build/xcode.log | cut -c1-600 | sort -u | head -40; echo "== конец журнала"; tail -80 build/xcode.log | cut -c1-600; exit 1; }
 rm -rf build/Payload build/Klava.ipa; mkdir build/Payload
 cp -R build/dd/Build/Products/Release-iphoneos/Klava.app build/Payload/
 A=build/Payload/Klava.app
