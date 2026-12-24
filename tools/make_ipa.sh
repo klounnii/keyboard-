@@ -13,3 +13,4 @@ codesign -d --entitlements - "$A/PlugIns/KlavaKeyboard.appex" 2>&1 | grep -q gro
 test -f "$A/PlugIns/KlavaKeyboard.appex/ru.klx"
 (cd build && zip -qry Klava.ipa Payload)
 ls -la build/Klava.ipa
+unzip -l build/Klava.ipa | awk '{print $1, $4}' | grep -E "klx|Info.plist|/Klava$|/KlavaKeyboard$|Assets.car"
