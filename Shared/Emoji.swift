@@ -56,11 +56,12 @@ enum EmojiBook {
     }
     static func find(_ q: String, in book: [Section], limit: Int = 60) -> [Item] {
         let ws = q.lowercased().replacingOccurrences(of: "ё", with: "е").split(separator: " ").map { Array($0.utf8) }; guard !ws.isEmpty else { return [] }
-        var first: [Item] = [], other: [Item] = []
+        // Слово целиком, потом любимые эмодзи (на «серд» первым идёт ❤️, а не 😠), потом остальные. Любимые впереди и среди точных.
+        let mine = Dictionary(frequent(30).enumerated().map { ($1, $0) }) { a, _ in a }; var found: [(Item, Int)] = []
         for s in book { for e in s.items where ws.allSatisfy({ e.has($0) }) {
-            if e.words.starts(with: ws[0]) || e.has(ws[0], whole: true) { first.append(e) } else { other.append(e) }
+            let rank = mine[e.text] ?? 100, group = e.has(ws[0], whole: true) ? 0 : rank < 100 ? 1 : e.words.starts(with: ws[0]) ? 2 : 3; found.append((e, group * 1_000_000 + rank * 10_000 + found.count))
         } }
-        return Array((first + other).prefix(limit))
+        return found.sorted { $0.1 < $1.1 }.prefix(limit).map(\.0)
     }
 }
 

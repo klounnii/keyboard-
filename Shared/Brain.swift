@@ -179,13 +179,13 @@ final class Brain: UIView, KeyboardViewDelegate {
         switch k {
         case .space:
             let now = Date().timeIntervalSince1970, b = t.before
-            if smart || !raw, now - lastSpace < 0.4, b.hasSuffix(" "), let p = b.dropLast().last, p.isLetter || p.isNumber || ")»\"".contains(p) {
+            if settings.dotSpace, !raw, now - lastSpace < 0.4, b.hasSuffix(" "), let p = b.dropLast().last, p.isLetter || p.isNumber || ")»\"".contains(p) {
                 t.deleteBackward(); t.insert(". "); lastSpace = 0; last = nil
             } else { closeWord(sep: " "); t.insert(" "); lastSpace = now }
             autoSpace = false; if keys.page != .letters { keys.page = .letters }
         case .enter: closeWord(sep: "\n"); t.insert("\n"); last = nil; autoSpace = false; if keys.page != .letters { keys.page = .letters }
         case .backspace:
-            autoSpace = false
+            autoSpace = false; if smart { corrector?.erasing(t.before) }
             if !repeated, settings.undoBackspace, let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.fixes.contains(where: { [.typo, .layout, .split, .join, .shortcut, .endings].contains($0) }) { undo(keepSeparator: false); return }
             last = nil; if !taps.isEmpty { taps.removeLast() }
             if repeated, keys.deleteStreak > 20, t.selected == nil {

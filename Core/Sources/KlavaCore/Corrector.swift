@@ -109,7 +109,8 @@ public final class Corrector {
     /// Вызывается перед вставкой пробела или знака. `before` — текст до курсора.
     public func commit(_ before: String, taps: [Tap]? = nil, keepLower: Bool = false) -> Edit? {
         let e = evaluate(before, taps: taps, keepLower: keepLower)
-        if !placing.isEmpty { placed = placing }
+        if !placing.isEmpty { placed = placing; placedNext = placingNext }
+        if !denied.isEmpty { memory.reject([denied]); denied = ""; doubt = nil } else if let d = doubt, !before.contains(d.head) { doubt = nil }
         glue = e.map { $0.fixes.contains(.join) && $0.shown.hasSuffix("-то") } == true ? e!.shown : ""
         trail = settings.paused ? nil : found.map { Trail(text: e.map { String(before.dropLast($0.delete)) + $0.insert } ?? before, shown: $0.shown, typed: $0.typed, near: $0.near, lang: $0.lang, items: $0.items) }
         if !settings.eco, let taps { aim(before, e, taps) }
@@ -119,7 +120,14 @@ public final class Corrector {
     struct Trail { var text: String; var shown: String; var typed: String; var near: Near; var lang: Lang; var items: [(word: String, id: Int?, score: Double)] }
     private var trail: Trail?, found: Trail?
     /// Конец текста вместе с последней запятой, которую поставила клавиатура.
-    private var placed = "", placing = ""
+    private var placed = "", placing = "", placedNext = "", placingNext = ""
+    /// Запятую от клавиатуры стёрли. Если то же слово набрали снова уже без неё, больше её между этими словами не ставим.
+    private var doubt: (head: String, next: String)?, denied = ""
+    /// Стёрли и слово перед запятой — значит, переписывают заново, и запятая ни при чём.
+    public func erasing(_ before: String) {
+        if let d = doubt, before.hasSuffix(d.head) { doubt = nil }
+        if !placed.isEmpty, before.hasSuffix(placed) { doubt = (String(placed.dropLast()), placedNext); placed = "" }
+    }
     /// «что-то», которое только что собрали мы сами.
     private var glue = ""
 
@@ -131,7 +139,7 @@ public final class Corrector {
     }
 
     private func evaluate(_ before: String, taps rawTaps: [Tap]?, keepLower: Bool) -> Edit? {
-        found = nil; placing = ""
+        found = nil; placing = ""; denied = ""
         guard !settings.paused else { return nil }
         let taps = rawTaps.map { memory.straighten($0, Corrector.script(before.split(separator: " ").last.map(String.init) ?? "") ?? .ru) }
         let run = String(before.reversed().prefix { !$0.isWhitespace }.reversed())
@@ -498,14 +506,23 @@ public final class Corrector {
 
     // MARK: запятые
     private func kind(_ w: String) -> UInt32 { guard let i = ru.find(w) else { return 0 }; let f = ru.flags(i); return f.contains(.infinitive) ? 2 : f.contains(.predicate) || ru.past(i) != .none ? 1 : 0 }
+    /// Насколько модель должна быть уверена. Лишняя запятая раздражает сильнее пропущенной, поэтому без явного повода
+    /// (союз справа или обращение в начале фразы) порог высокий: лишних втрое меньше, чем при одном низком пороге на всё.
+    private func sureness(_ t: [Commas.Token], _ i: Int, look: Bool) -> Float {
+        if settings.level == .bold { return 0.7 }
+        let clear = t[i - 1].gap == 2 || Rules.joints.contains(t[i].word.text.lowercased()), extra: Float = settings.level == .careful ? 0.9 : 0
+        return (clear ? 1.7 : look ? 2.8 : 3.6) + extra
+    }
     /// Запятая перед текущим словом, а если стало понятно только сейчас, то и перед предыдущим.
     private func fixCommas(_ head: String, _ word: String) -> (String, [String])? {
         guard head.hasSuffix(" "), Corrector.script(word) == .ru else { return nil }
         var h = head, keys: [String] = []
         func put(_ back: Int, _ a: Substring, _ b: Substring) {
             let k = "," + a.lowercased() + " " + b.lowercased(); guard !rejected(k) else { return }
-            let i = h.index(h.endIndex, offsetBy: -back); guard i > h.startIndex, h[i] == " ", h[h.index(before: i)].isLetter else { return }
-            placing = String((h[..<i] + ",").suffix(24)); h = h[..<i] + "," + h[i...]; keys.append(k)
+            let i = h.index(h.endIndex, offsetBy: -back)
+            if let d = doubt, d.next == b.lowercased(), h[..<i].hasSuffix(d.head) { denied = k; return }   // эту запятую только что стёрли
+            guard i > h.startIndex, h[i] == " ", h[h.index(before: i)].isLetter else { return }
+            placing = String((h[..<i] + ",").suffix(24)); placingNext = b.lowercased(); h = h[..<i] + "," + h[i...]; keys.append(k)
         }
         /// «ну ты даёшь», «ты где»: модель тут ставит лишнее
         func allowed(_ t: [Commas.Token], _ i: Int) -> Bool {
@@ -513,15 +530,15 @@ public final class Corrector {
             return !(a == "ну" || (a == b && !["да", "нет", "стой", "тише", "привет", "пока"].contains(a)) || (t[i - 1].gap == 2 && a == "что" && b == "если") || (t[i - 1].gap == 2 && ["ты", "вы", "он", "она", "они", "я", "мы", "а", "и", "но"].contains(a) && Rules.questions.contains(b)))
         }
         if let commas {
-            let t = Commas.tokens(head + word, kind), n = t.count - 1, lim: Float = settings.level == .careful ? 1.6 : settings.level == .balance ? 0.7 : 0.2
+            let t = Commas.tokens(head + word, kind), n = t.count - 1
             let to = word.lowercased() == "то" && n >= 1 && Rules.maybeTo.contains(t[n - 1].word.text.lowercased())   // «сказать что то»: подождём следующего слова
             if n >= 1, t[n].gap == 0, !to {
-                if n >= 2, t[n - 1].gap == 0, !(t[n - 1].word.text.lowercased() == "или" && word.lowercased() == "нет"), commas.score(t, n - 1, look: true) > lim, allowed(t, n - 1) { put(t[n - 1].word.text.count + 2, t[n - 2].word.text, t[n - 1].word.text) }
+                if n >= 2, t[n - 1].gap == 0, !(t[n - 1].word.text.lowercased() == "или" && word.lowercased() == "нет"), commas.score(t, n - 1, look: true) > sureness(t, n - 1, look: true), allowed(t, n - 1) { put(t[n - 1].word.text.count + 2, t[n - 2].word.text, t[n - 1].word.text) }
                 let u = keys.isEmpty ? t : Commas.tokens(h + word, kind)
-                if word.lowercased() != "или", commas.score(u, u.count - 1, look: false) > lim, allowed(u, u.count - 1) { put(1, u[u.count - 2].word.text, u[u.count - 1].word.text) }
+                if word.lowercased() != "или", commas.score(u, u.count - 1, look: false) > sureness(u, u.count - 1, look: false), allowed(u, u.count - 1) { put(1, u[u.count - 2].word.text, u[u.count - 1].word.text) }
             }
         }
-        if keys.isEmpty, !(word.lowercased() == "то" && Rules.maybeTo.contains(Corrector.context(head).first?.word.lowercased() ?? "")), let p = Corrector.context(head).first, !rejected("," + p.word.lowercased() + " " + word.lowercased()), let r = fixComma(head, word.lowercased(), Corrector.context(head)) { h = r; keys.append("," + p.word.lowercased() + " " + word.lowercased()) }
+        if keys.isEmpty, denied.isEmpty, !(word.lowercased() == "то" && Rules.maybeTo.contains(Corrector.context(head).first?.word.lowercased() ?? "")), let p = Corrector.context(head).first, !rejected("," + p.word.lowercased() + " " + word.lowercased()), let r = fixComma(head, word.lowercased(), Corrector.context(head)) { h = r; keys.append("," + p.word.lowercased() + " " + word.lowercased()) }
         return keys.isEmpty ? nil : (h, keys)
     }
     private func fixComma(_ head: String, _ w: String, _ ctx: [(word: String, after: String)]) -> String? {

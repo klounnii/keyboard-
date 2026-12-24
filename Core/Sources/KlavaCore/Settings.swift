@@ -17,6 +17,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var typos = true, layout = true, split = true, join = true
     // знаки и заглавные
     public var names = true, sentence = false, twoCaps = true, commas = true, endings = true, yo = true, doubles = true
+    /// Два быстрых пробела превращаются в точку. По умолчанию выключено: точки появлялись от случайного второго касания.
+    public var dotSpace = false
     // мои слова
     public var myWords: [String] = [], blacklist: [String] = [], shortcuts: [Shortcut] = [], readyShortcuts = false
     // отмена

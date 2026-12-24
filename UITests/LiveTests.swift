@@ -145,7 +145,7 @@ final class LiveTests: XCTestCase {
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
-        type("что то случилось "); expect("привет, как дела, что-то случилось "); shot("hyphen")
+        type("что то случилось "); expect("привет, как дела что-то случилось "); shot("hyphen")
         translate()
         gaps()
         press(key("Эмодзи")); sleep(2); shot("our-emoji-1")

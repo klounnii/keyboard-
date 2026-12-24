@@ -21,16 +21,25 @@ final class KeyboardTests: XCTestCase {
     func testDictionariesAreBundled() { XCTAssertNotNil(brain.corrector); XCTAssertNotNil(brain.corrector?.commas); XCTAssertNotNil(brain.corrector?.tsya); XCTAssertNotNil(brain.corrector?.ru.grams) }
     func testTypingLikeInTheVideo() { type("прмвет какдела"); type(" "); XCTAssertEqual(field.before, "привет, как дела ") }
     func testStartsLowercase() {
-        XCTAssertEqual(brain.keys.shift, .off); type("да  "); XCTAssertEqual(field.before, "да. "); XCTAssertEqual(brain.keys.shift, .off); type("нет "); XCTAssertEqual(field.before, "да. нет ")
+        brain.settings.dotSpace = true; XCTAssertEqual(brain.keys.shift, .off); type("да  "); XCTAssertEqual(field.before, "да. "); XCTAssertEqual(brain.keys.shift, .off); type("нет "); XCTAssertEqual(field.before, "да. нет ")
         field.before = ""; brain.contextChanged(external: true); brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "Да ")
     }
     func testCapitalsWhenAsked() {
-        brain.settings.sentence = true; brain.contextChanged(external: true); XCTAssertEqual(brain.keys.shift, .on); type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on)
+        brain.settings.sentence = true; brain.settings.dotSpace = true; brain.contextChanged(external: true); XCTAssertEqual(brain.keys.shift, .on); type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on)
         field.before = ""; brain.contextChanged(external: true); brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "да ")
     }
     func testCommasWhileTyping() {
         type("слушай я думаю что он не придет "); XCTAssertEqual(field.before, "слушай, я думаю, что он не придёт ")
         field.before = ""; type("если хочешь приходи "); XCTAssertEqual(field.before, "если хочешь, приходи ")
+    }
+    func testLiveTestPhrase() { type("прмвет "); type("какдела что то случилось "); XCTAssertEqual(field.before, "привет, как дела что-то случилось ") }
+    func testDoubleSpaceIsNotDotByDefault() { type("да  нет "); XCTAssertEqual(field.before, "да  нет ") }
+    /// Стёр запятую и набрал то же слово снова: больше она здесь не появляется.
+    func testErasedCommaStaysErased() {
+        type("думаю что "); XCTAssertEqual(field.before, "думаю, что "); for _ in 0..<6 { brain.press(.backspace, repeated: false) }; XCTAssertEqual(field.before, "думаю")
+        type(" что "); XCTAssertEqual(field.before, "думаю что "); field.before = ""; brain.contextChanged(external: true); type("думаю что "); XCTAssertEqual(field.before, "думаю что ")
+        field.before = ""; brain.contextChanged(external: true); type("знаю что "); XCTAssertEqual(field.before, "знаю, что ", "остальные запятые на месте")
+        for _ in 0..<20 { brain.press(.backspace, repeated: false) }; type("скажи что "); XCTAssertEqual(field.before, "скажи, что ", "стёрли всё и пишут другое"); field.before = ""; type("знаю что "); XCTAssertEqual(field.before, "знаю, что ")
     }
     func testLayoutSwitchesKeyboard() { brain.keys.lang = .en; type("ghbdtn "); XCTAssertEqual(field.before, "привет "); XCTAssertEqual(brain.keys.lang, .ru) }
     func testDoubleShiftUndo() { type("поехалиии"); brain.key("!", tap: nil); XCTAssertEqual(field.before, "поехали!"); brain.doubleShift(); XCTAssertEqual(field.before, "поехалиии!"); type(" поехалиии "); XCTAssertEqual(field.before, "поехалиии! поехалиии ") }
@@ -67,6 +76,7 @@ final class KeyboardTests: XCTestCase {
         e.onSearch?(); let s = try XCTUnwrap(brain.search); XCTAssertGreaterThan(brain.extra, tall); XCTAssertFalse(brain.keys.isHidden)
         type("сердце"); XCTAssertEqual(s.query, "сердце"); XCTAssertEqual(field.before, ""); XCTAssertTrue(s.found.contains { $0.text == "❤️" }); XCTAssertTrue(s.found.count > 10)
         for (q, want) in [("собака", "🐶"), ("огонь", "🔥"), ("fire", "🔥"), ("россия", "🇷🇺"), ("пицца", "🍕")] { s.set(q); XCTAssertTrue(s.found.prefix(12).contains { $0.text == want }, "\(q): \(s.found.prefix(12).map(\.text))") }
+        s.set("серд"); XCTAssertEqual(s.found.first?.text, "❤️")
         s.set("я"); brain.press(.backspace, repeated: false); XCTAssertEqual(s.query, ""); s.onPick?("❤️"); XCTAssertEqual(field.before, "❤️")
         brain.press(.backspace, repeated: false); XCTAssertNil(brain.search); XCTAssertNotNil(brain.panel); XCTAssertEqual(brain.extra, 0)
         brain.closePanel(); XCTAssertFalse(brain.strip.isHidden); type("да"); XCTAssertEqual(field.before, "❤️да")
