@@ -129,7 +129,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         grid.register(EmojiCell.self, forCellWithReuseIdentifier: "e"); addSubview(grid)
         field.addAction(UIAction { [weak self] _ in self?.onSearch?() }, for: .touchUpInside); addSubview(field)
         mark.isUserInteractionEnabled = false; addSubview(mark)
-        abc.setTitle("АБВ", for: .normal); abc.titleLabel?.font = .systemFont(ofSize: 15); abc.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside); addSubview(abc)
+        abc.setTitle("АБВ", for: .normal); abc.titleLabel?.font = .systemFont(ofSize: 14.6); abc.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside); addSubview(abc)
         del.setImage(UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16)), for: .normal); del.accessibilityLabel = "Удалить"
         del.addAction(UIAction { [weak self] _ in self?.startDelete() }, for: .touchDown); for e in [UIControl.Event.touchUpInside, .touchUpOutside, .touchCancel] { del.addAction(UIAction { [weak self] _ in self?.repeating?.invalidate() }, for: e) }; addSubview(del)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:))); hold.minimumPressDuration = 0.35; grid.addGestureRecognizer(hold)
@@ -184,8 +184,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         grid.frame = CGRect(x: X, y: title - 13, width: W, height: g.first - g.last + g.pitch / 2 + g.head + 13)
         layout.rows = g.rows; layout.cell = CGSize(width: g.col, height: g.pitch); layout.top = g.head + 13 - g.pitch / 2; layout.side = g.side; layout.between = g.between; layout.invalidateLayout()
         let y = H - g.tabs, start = wide ? 101.5 : 63.2 * k, step = wide ? 35.4 : 26.35 * k
-        abc.bounds = CGRect(x: 0, y: 0, width: 52, height: 40); abc.center = CGPoint(x: X + (wide ? 36.5 : 26.2 * k), y: y)
-        del.bounds = CGRect(x: 0, y: 0, width: 48, height: 40); del.center = CGPoint(x: X + (wide ? 592.7 : W - 23.7 * k), y: y)
+        abc.bounds = CGRect(x: 0, y: 0, width: 52, height: 40); abc.center = CGPoint(x: X + (wide ? 36.5 : 26.9 * k), y: y)
+        del.bounds = CGRect(x: 0, y: 0, width: 48, height: 40); del.center = CGPoint(x: X + (wide ? 592.7 : W - 23.0 * k), y: y)
         for (i, b) in ([outer[0]] + tabs + [outer[1]]).enumerated() { b.bounds = CGRect(x: 0, y: 0, width: step, height: 40); b.center = CGPoint(x: X + start + step * CGFloat(i), y: y) }
         mark.bounds = CGRect(x: 0, y: 0, width: 30, height: 30); mark.layer.cornerRadius = 15; highlight()
         titles.forEach { $0.sizeToFit() }; grid.layoutIfNeeded(); headings()
