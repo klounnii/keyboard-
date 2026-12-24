@@ -17,5 +17,11 @@ jobs:
           x=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1); echo "Xcode: $x"; sudo xcode-select -s "$x"; xcodebuild -version
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate && bash tools/make_ipa.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: "Klava-ipa-${{ matrix.os }}", path: build/Klava.ipa, if-no-files-found: error }
+      - name: Проверить файл и назвать по версии
+        run: |
+          unzip -tq build/Klava.ipa
+          v=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1); f="build/Klava-$v-${{ matrix.os }}.ipa"
+          mv build/Klava.ipa "$f"; shasum -a 256 "$f"; ls -l "$f"; echo "IPA=$f" >> "$GITHUB_ENV"
+      # Без zip: на iPhone скачивается сразу .ipa
+      - uses: actions/upload-artifact@v7
+        with: { path: "${{ env.IPA }}", archive: false, if-no-files-found: error }
