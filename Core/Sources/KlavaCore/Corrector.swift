@@ -105,7 +105,7 @@ public final class Corrector {
 
     // MARK: слово закончено
     /// Вызывается перед вставкой пробела или знака. `before` — текст до курсора.
-    public func commit(_ before: String, taps: [Tap]? = nil) -> Edit? {
+    public func commit(_ before: String, taps: [Tap]? = nil, keepLower: Bool = false) -> Edit? {
         guard !settings.paused else { return nil }
         let run = String(before.reversed().prefix { !$0.isWhitespace }.reversed())
         guard !run.isEmpty, run.count <= 40 else { return nil }
@@ -158,7 +158,7 @@ public final class Corrector {
         }
 
         // начало предложения
-        if settings.sentence, core == core.lowercased(), Corrector.startsSentence(head + lead), !rejected("^" + low0), !untouchable, expand[low0] == nil || fixes.contains(.shortcut) {
+        if settings.sentence, !keepLower, core == core.lowercased(), Corrector.startsSentence(head + lead), !rejected("^" + low0), !untouchable, expand[low0] == nil || fixes.contains(.shortcut) {
             core = Corrector.capitalized(core); if core != original { fixes.append(.sentence); keys.append("^" + low0) }
         }
         let now = Corrector.context(head)
@@ -359,13 +359,13 @@ public final class Corrector {
     }
 
     // MARK: подсказки
-    public func suggest(_ before: String, lang: Lang, taps: [Tap]? = nil, limit: Int = 3) -> Suggestions {
+    public func suggest(_ before: String, lang: Lang, taps: [Tap]? = nil, keepLower: Bool = false, limit: Int = 3) -> Suggestions {
         var out = Suggestions()
         let typed = String(before.reversed().prefix(while: Corrector.isWordChar).reversed())
         out.typed = typed
         let head = String(before.dropLast(typed.count)), ctx = Corrector.context(head, 1)
         let l = Corrector.script(typed) ?? lang, lex = lexicon(l)
-        let start = Corrector.startsSentence(head) && settings.sentence
+        let start = Corrector.startsSentence(head) && settings.sentence && !keepLower
         let prevWord = ctx.first.flatMap { ["", " ", ", "].contains($0.after) ? $0.word.lowercased() : nil }
         let prev = prevWord.flatMap(lex.find)
         func show(_ s: String, _ i: Int?) -> String {
@@ -390,7 +390,7 @@ public final class Corrector {
         }
         guard typed.count <= 28 else { return out }
         // что произойдёт по пробелу
-        if let e = commit(before, taps: taps), !e.fixes.allSatisfy({ $0 == .commas || $0 == .doubles }), e.shown != typed { out.items.append(.init(text: e.shown, fix: true)) }
+        if let e = commit(before, taps: taps, keepLower: keepLower), !e.fixes.allSatisfy({ $0 == .commas || $0 == .doubles }), e.shown != typed { out.items.append(.init(text: e.shown, fix: true)) }
         guard let code = lex.encode(typed) else { return out }
         let r = lex.prefixRange(code)
         var pool: [Int: Double] = [:], mass = 0.0

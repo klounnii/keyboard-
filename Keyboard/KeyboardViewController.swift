@@ -43,12 +43,18 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     }
 
     // MARK: поле
-    override func textDidChange(_ t: UITextInput?) { super.textDidChange(t); traits(); if CACurrentMediaTime() - stamp > 0.25 { brain.contextChanged(external: true) } }
+    override func textDidChange(_ t: UITextInput?) { super.textDidChange(t); traits()
+        if CACurrentMediaTime() - stamp > 0.25 { brain.contextChanged(external: true); return }
+        // Приложение могло очистить поле сразу после «Отправить»: перепроверяем чуть позже.
+        check?.cancel(); let w = DispatchWorkItem { [weak self] in guard let self, self.before != self.seen else { return }; self.seen = self.before; self.brain.contextChanged(external: true) }
+        check = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+    private var check: DispatchWorkItem?, seen = ""
     private var stamp: TimeInterval = 0
     var before: String { textDocumentProxy.documentContextBeforeInput ?? "" }
     var after: String { textDocumentProxy.documentContextAfterInput ?? "" }
     var selected: String? { textDocumentProxy.selectedText }
-    func insert(_ s: String) { stamp = CACurrentMediaTime(); textDocumentProxy.insertText(s) }
-    func deleteBackward() { stamp = CACurrentMediaTime(); textDocumentProxy.deleteBackward() }
-    func move(_ n: Int) { stamp = CACurrentMediaTime(); textDocumentProxy.adjustTextPosition(byCharacterOffset: n) }
+    func insert(_ s: String) { stamp = CACurrentMediaTime(); textDocumentProxy.insertText(s); seen = before }
+    func deleteBackward() { stamp = CACurrentMediaTime(); textDocumentProxy.deleteBackward(); seen = before }
+    func move(_ n: Int) { stamp = CACurrentMediaTime(); textDocumentProxy.adjustTextPosition(byCharacterOffset: n); seen = before }
 }

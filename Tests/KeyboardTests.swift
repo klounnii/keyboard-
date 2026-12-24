@@ -26,6 +26,7 @@ final class KeyboardTests: XCTestCase {
     func testBackspaceIsPlainAfterComma() { type("думаю что "); XCTAssertEqual(field.before, "Думаю, что "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "Думаю, что") }
     func testDoubleSpaceMakesPeriod() { type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on) }
     func testRawFieldIsUntouched() { brain.raw = true; brain.capitalization = .none; brain.contextChanged(external: true); type("прмвет "); XCTAssertEqual(field.before, "прмвет ") }
+    func testManualLowercaseIsKept() { brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "да ") }
     func testCapsLockWithoutFix() { brain.doubleShift(); XCTAssertEqual(brain.keys.shift, .locked) }
 
     // Снимки экранов: CI складывает их в папку, чтобы вид можно было проверить глазами.

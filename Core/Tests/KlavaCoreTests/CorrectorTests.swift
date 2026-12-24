@@ -55,6 +55,7 @@ final class CorrectorTests: XCTestCase {
         check("он приехала", "Он приехал"); check("она пришел", "Она пришла"); check("это ихний дом", "Это их дом"); check("они ушел", "Они ушли"); check("он не пришла", "Он не пришёл")
         check("он могла", "Он мог"); check("хочу учится", "Хочу учиться"); check("она смеялся", "Она смеялась"); check("он пришёл", "Он пришёл"); check("он учится", "Он учится")
     }
+    func testKeepLower() { XCTAssertNil(c.commit("да", keepLower: true)); XCTAssertEqual(c.commit("да")?.shown, "Да") }
     func testYo() { check("еще зеленый", "Ещё зелёный"); check("все хорошо", "Все хорошо"); check("всё хорошо", "Всё хорошо"); check("ёлка", "Ёлка") }
     func testDoubles() { check("иду в в магазин", "Иду в магазин"); check("очень очень", "Очень очень"); check("да да", "Да да") }
     func testShortcuts() {

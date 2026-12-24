@@ -28,6 +28,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     var hasNetwork = true
 
     private var taps: [Tap] = [], last: (edit: Edit, sep: String)?, autoSpace = false, lastSpace: TimeInterval = 0
+    private var keepLower = false   // Shift сняли вручную в начале фразы
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     static let stripHeight: CGFloat = 45
@@ -61,7 +62,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var smart: Bool { !raw && corrector != nil && !settings.paused }
 
     /// Текст поменялся снаружи или курсор передвинули.
-    func contextChanged(external: Bool) { if external { taps = []; autoSpace = false; if let l = last, target?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
+    func contextChanged(external: Bool) { if external { taps = []; keepLower = false; autoSpace = false; if let l = last, target?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
 
     // MARK: клавиши
     func touchDown(_ k: KeyKind) {
@@ -87,10 +88,10 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     /// Слово закончено: исправляем, учимся, запоминаем для отмены.
     @discardableResult private func closeWord(sep: String = "") -> Bool {
-        defer { taps = [] }
+        defer { taps = []; keepLower = false }
         guard let t = target, smart, let c = corrector else { return false }
         let before = t.before, touches = taps.contains { $0.x > 1 } ? nil : taps
-        guard let e = c.commit(before, taps: touches) else { last = nil; learn(before); return false }
+        guard let e = c.commit(before, taps: touches, keepLower: keepLower) else { last = nil; learn(before); return false }
         for _ in 0..<e.delete { t.deleteBackward() }
         t.insert(e.insert); last = (e, sep)
         let loud = e.fixes.contains { ![.sentence, .commas, .yo, .names].contains($0) }
@@ -125,7 +126,9 @@ final class Brain: UIView, KeyboardViewDelegate {
                 while let c = b.last, !c.isWhitespace { t.deleteBackward(); b.removeLast() }
                 taps = []
             } else { t.deleteBackward() }
-        case .shift: keys.shift = keys.shift == .off ? .on : .off; refresh(); return
+        case .shift:
+            if keys.shift == .on, wantsShift(t.before) { keepLower = true }
+            keys.shift = keys.shift == .off ? .on : .off; if keys.shift == .on { keepLower = false }; refresh(); return
         case .page(let p): keys.page = p; return
         case .globe: keys.lang = keys.lang.other; taps = []; UserDefaults.standard.set(keys.lang.rawValue, forKey: "lang")
         case .emoji: closeWord(); emoji.reload(); emoji.isHidden = false; keys.isHidden = true; setNeedsLayout(); return
@@ -153,17 +156,22 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     private func updateShift() {
         guard keys.shift != .locked, let b = target?.before else { return }
-        let want: Bool
-        switch capitalization { case .none: want = false; case .allCharacters: want = true; case .words: want = b.isEmpty || b.last!.isWhitespace
-        default: want = !raw && settings.sentence && Corrector.startsSentence(b) && (b.isEmpty || b.last!.isWhitespace || "«\"(“".contains(b.last!)) }
-        let s: KeyboardView.Shift = want ? .on : .off; if keys.shift != s { keys.shift = s }
+        let s: KeyboardView.Shift = wantsShift(b) ? .on : .off; if keys.shift != s { keys.shift = s }
+    }
+    private func wantsShift(_ b: String) -> Bool {
+        switch capitalization {
+        case .none: return false
+        case .allCharacters: return true
+        case .words: return b.isEmpty || b.last!.isWhitespace
+        default: return !raw && settings.sentence && Corrector.startsSentence(b) && (b.isEmpty || b.last!.isWhitespace || "«\"(“".contains(b.last!))
+        }
     }
 
     // MARK: полоска
     func refresh() {
         guard let t = target else { return }
         if strip.translating { scheduleTranslation(); return }
-        suggestions = raw || corrector == nil ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps)
+        suggestions = raw || corrector == nil ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
