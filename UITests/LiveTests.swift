@@ -84,7 +84,7 @@ final class LiveTests: XCTestCase {
     private func lying(_ who: String) -> Place? { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("lying"); defer { XCUIDevice.shared.orientation = .portrait; sleep(2) }; return place(who + " лёжа") }
     /// Открыть «Клаву» касанием по иконке. app.launch() ставит приложение заново, и симулятор на этом срывается.
     private func openApp() -> Bool {
-        XCUIDevice.shared.press(.home); sleep(2); let icon = home.icons["Клава"]
+        XCUIDevice.shared.press(.home); sleep(2); let icon = home.icons.matching(identifier: "Клава").firstMatch
         for _ in 0..<4 where !(icon.exists && icon.isHittable) { home.swipeLeft(); sleep(1) }
         guard icon.exists, icon.isHittable else { tree(home, "нет иконки"); shot("нет-иконки"); return false }
         press(icon); guard app.wait(for: .runningForeground, timeout: 30) else { shot("не-открылась"); return false }
