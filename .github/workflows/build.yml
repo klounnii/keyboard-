@@ -29,7 +29,7 @@ jobs:
         run: |
           set -o pipefail
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          xcodebuild test -project Klava.xcodeproj -scheme Klava -destination "id=$id" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|Test Case|Executed|\*\*" 
+          xcodebuild test -project Klava.xcodeproj -scheme Klava -destination "id=$id" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|Test Case|Executed|\*\*" || { echo "== конец журнала"; tail -60 build.log | cut -c1-600; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: "shots/*.png", if-no-files-found: ignore }

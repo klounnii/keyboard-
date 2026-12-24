@@ -22,14 +22,14 @@ public struct Suggestions: Equatable, Sendable {
 }
 
 public final class Corrector {
-    public let ru: Lexicon, en: Lexicon, commas: Commas?
+    public let ru: Lexicon, en: Lexicon, commas: Commas?, tsya: Commas?
     public var settings: Settings { didSet { refresh() } }
     public var memory = Memory()
     private var expand: [String: String] = [:], mine: [String: String] = [:], black: Set<String> = []
 
-    public init(ru: Lexicon, en: Lexicon, commas: Commas? = nil, settings: Settings = Settings()) { self.ru = ru; self.en = en; self.commas = commas; self.settings = settings; refresh() }
+    public init(ru: Lexicon, en: Lexicon, commas: Commas? = nil, tsya: Commas? = nil, settings: Settings = Settings()) { self.ru = ru; self.en = en; self.commas = commas; self.tsya = tsya; self.settings = settings; refresh() }
     /// Прочитать модели заранее, чтобы первое слово не ждало диск. Безопасно в фоне.
-    public func warm() { _ = KeyCosts(ru); _ = KeyCosts(en); commas?.touch() }
+    public func warm() { _ = KeyCosts(ru); _ = KeyCosts(en); commas?.touch(); tsya?.touch() }
     private func refresh() {
         expand = [:]
         if settings.readyShortcuts { for s in Settings.ready { expand[s.short] = s.full } }
@@ -170,11 +170,12 @@ public final class Corrector {
             } else {
                 if fixes.isEmpty, c != .upper || core.count > 5 {
                     let foreign = c == .cap && settings.level != .bold && !Corrector.startsSentence(base + lead)   // незнакомое имя
-                    if let (w, f) = foreign ? nil : fixSpelling(core, lex, near, taps: taps) { core = apply(c, w); fixes.append(f); keys.append(low0) }
+                    if settings.join, glued, ["небудь", "нибуть", "небуть", "нибуд", "нить"].contains(low0), let (h, w) = fixHyphen(base, "нибудь", ctx, lex) { head = h; core = w; fixes.append(.join); keys.append(low0) }
+                    else if let (w, f) = foreign ? nil : fixSpelling(core, lex, near, taps: taps) { core = apply(c, w); fixes.append(f); keys.append(low0) }
                     else if settings.join, glued, let (h, w) = fixHyphen(base, core, ctx, lex) ?? fixJoin(base, core, ctx, lex) { head = h; core = w; fixes.append(.join); keys.append(low0) }
                 }
                 if c == .twoCaps, settings.twoCaps, isKnown(core, l) || !fixes.isEmpty { core = Corrector.capitalized(core.lowercased()); fixes.append(.twoCaps); keys.append(low0) }
-                if settings.endings, l == .ru, glued, let w = fixEnding(core, Corrector.context(head), lex) { core = apply(c, w); fixes.append(.endings); keys.append(low0) }
+                if settings.endings, l == .ru, glued, let w = fixEnding(core, Corrector.context(head), lex) ?? fixTsya(head, core, nil) { core = apply(c, w); fixes.append(.endings); keys.append(low0) }
                 if settings.yo, l == .ru, !core.lowercased().contains("ё"), let i = lex.find(core), let p = lex.yoPosition(i), core.count > p {
                     var a = Array(core); a[p] = a[p].isUppercase ? "Ё" : "ё"; core = String(a); fixes.append(.yo); keys.append(low0)
                 }
@@ -195,6 +196,8 @@ public final class Corrector {
         } else if glued {
             // предыдущее слово осталось с опечаткой: теперь известен контекст с обеих сторон
             if settings.join, let h = fixLateHyphen(head, now, core) { head = h; fixes.append(.join); keys.append((now.count > 1 ? now[1].word.lowercased() : "") + " то") }
+            else if settings.join, let (h, k) = fixTogether(head, now, core) { head = h; fixes.append(.join); keys.append(k) }
+            else if settings.endings, let p = now.first, p.after == " ", let w = fixTsya(String(head.dropLast(p.word.count + 1)), p.word, core) { head = String(head.dropLast(p.word.count + 1)) + apply(caseOf(p.word), w) + " "; fixes.append(.endings); keys.append(p.word.lowercased()) }
             else if settings.typos, let p = now.first, p.after == " " || p.after == ", " {
                 if let t = trail, base == t.text + p.after, let w = rethink(t, core) { head = String(head.dropLast(t.shown.count + p.after.count)) + w + p.after; fixes.append(.previous); keys.append(t.typed) }
                 else if p.after == " ", let w = fixPrevious(p.word, now.count > 1 && now[1].after == " " ? now[1].word : nil, core) { head = String(head.dropLast(p.word.count + 1)) + w + " "; fixes.append(.previous); keys.append(p.word.lowercased()) }
@@ -257,7 +260,7 @@ public final class Corrector {
         var splitFloor: Double
         var swap: Double            // насколько вероятнее должно быть другое слово, чтобы заменить знакомое
         var rethink: Double         // то же для пересмотра предыдущего слова по следующему
-        var least = 2.0, chat = 2.0, hyphen = 0.5, long = 0.4
+        var least = 2.0, chat = 2.0, hyphen = 0.5, long = 0.4, together = 1.2, apart = 0.7, tsya = 1.5, tsyaNext = 1.2
     }
     var tuning: Tuning {
         switch settings.level {
@@ -303,6 +306,7 @@ public final class Corrector {
         let low = w.lowercased()
         if settings.typos {
             if lex.lang == .ru, let r = Rules.fixed[low] { return (r, r.contains(" ") ? .split : .typo) }
+            if lex.lang == .ru, let r = tsyaSpelling(low) { return (r, .endings) }
             if lex.lang == .en, let r = Rules.english[low] { return (r, .typo) }
         }
         guard let code = lex.encode(low) else { return nil }
@@ -371,6 +375,7 @@ public final class Corrector {
     }
 
     private func fixJoin(_ base: String, _ w: String, _ ctx: [(word: String, after: String)], _ lex: Lexicon) -> (String, String)? {
+        if lex.lang == .ru, let p = ctx.first, p.after == " ", w == w.lowercased(), let j = Rules.always[p.word.lowercased() + " " + w] { return (String(base.dropLast(p.word.count + 1)), apply(caseOf(p.word), j)) }
         guard let p = ctx.first, p.after == " ", Corrector.script(p.word) == lex.lang, w == w.lowercased(), let a = lex.encode(p.word), let b = lex.encode(w), a.count + b.count >= 5 else { return nil }
         guard let j = lex.find(a + b), lex.zipf(j) >= 3.3 else { return nil }
         let ia = lex.find(a), ib = lex.find(b)
@@ -386,7 +391,7 @@ public final class Corrector {
         guard lex.lang == .ru, let p = ctx.first, p.after == " ", w == w.lowercased() else { return nil }
         let a = p.word.lowercased(); guard let j = lex.find(a + "-" + w), let ia = lex.find(a) else { return nil }
         let sure = ["нибудь", "либо"].contains(w) || a == "кое" || (a == "из" && ["за", "под"].contains(w)) || (w == "то" && !Rules.maybeTo.contains(a)) || (a == "все" && w == "таки")
-            || (a == w && ["чуть", "еле", "едва"].contains(a)) || (a == "во" && w.hasSuffix("ых")) || (a == "по" && w.hasSuffix("ски") && (lex.find(w).map(lex.zipf) ?? 0) < 3)
+            || (a == w && ["чуть", "еле", "едва"].contains(a)) || (a == "во" && w.hasSuffix("ых")) || (a == "по" && w.hasSuffix("ски"))
         if !sure {
             guard w == "то", !Corrector.comparing(a, Array(ctx.dropFirst())), let ib = lex.find(w) else { return nil }
             let n = Corrector.near(String(base.dropLast(p.word.count + 1)), Array(ctx.dropFirst()), lex)
@@ -405,6 +410,21 @@ public final class Corrector {
     }
     /// «сказать, что то» → «сказать что-то»: запятую перед «что» поставили мы, теперь она может быть лишней. Нужна ли она, заново решит модель.
     private func uncomma(_ h: String) -> String { !placed.isEmpty && h.hasSuffix(placed + " ") && settings.commas ? String(h.dropLast(2)) + " " : h }
+    /// «по этому я не пришёл» → «поэтому», «сказала что бы» → «чтобы», «тоже самое» → «то же самое». Оба написания бывают, выбираем по словам с обеих сторон.
+    private func fixTogether(_ head: String, _ now: [(word: String, after: String)], _ next: String) -> (String, String)? {
+        guard let p = now.first, p.after == " ", p.word == p.word.lowercased(), let n = ru.find(next.lowercased()) else { return nil }
+        func total(_ ids: [Int], _ near: Near) -> Double { var c = near, z = 0.0; for i in ids + [n] { z += ru.score(i, c) - 9; c = Near(i, c.b) }; return z }
+        func decide(_ typed: String, _ other: String, _ rest: ArraySlice<(word: String, after: String)>) -> (String, String)? {
+            let a = typed.split(separator: " ").compactMap { ru.find(String($0)) }, b = other.split(separator: " ").compactMap { ru.find(String($0)) }
+            guard a.count + b.count == 3, !rejected(typed) else { return nil }
+            let base = String(head.dropLast(typed.count + 1)), near = Corrector.near(base, Array(rest), ru)
+            guard total(b, near) > total(a, near) + (b.count > 1 ? tuning.apart : other.contains("-") ? 0.2 : tuning.together) else { return nil }
+            return (base + (now[a.count - 1].word.first!.isUppercase ? Corrector.capitalized(other) : other) + " ", typed)
+        }
+        if now.count > 1, now[1].after == " " { let t = now[1].word.lowercased() + " " + p.word; if let j = Rules.together[t] { return decide(t, j, now.dropFirst(2)) } }
+        if let j = Rules.apart[p.word] { return decide(p.word, j, now.dropFirst()) }
+        return nil
+    }
     /// «лучше чем то», «больше чем то»
     private static func comparing(_ a: String, _ before: [(word: String, after: String)]) -> Bool {
         guard a == "чем", let w = before.first?.word.lowercased() else { return false }
@@ -412,6 +432,21 @@ public final class Corrector {
     }
 
     // MARK: окончания
+    /// «случаються», «указываеться», «выспатся»: такой формы вообще не бывает.
+    private func tsyaSpelling(_ low: String) -> String? {
+        let soft = low.hasSuffix("ться"); guard settings.endings, soft || low.hasSuffix("тся"), low.count > 5, mine[low] == nil, !isKnown(low, .ru) else { return nil }
+        let other = soft ? String(low.dropLast(4)) + "тся" : String(low.dropLast(3)) + "ться"
+        if let j = ru.find(other) { return pretty(j, ru) }
+        return ["ються", "аеться", "яеться", "уеться", "юеться", "оватся", "еватся", "ыватся", "иватся"].contains(where: low.hasSuffix) ? other : nil
+    }
+    /// «мне нравиться» → «нравится», «он хорошо учиться» → «учится»: форму подсказывают слова вокруг. `next` — следующее слово, если оно уже известно.
+    private func fixTsya(_ head: String, _ w: String, _ next: String?) -> String? {
+        let low = w.lowercased(), soft = low.hasSuffix("ться"); guard let tsya, soft || low.hasSuffix("тся"), low.count > 5, mine[low] == nil, !rejected(low), !black.contains(low) else { return nil }
+        let base = soft ? String(low.dropLast(4)) + "тся" : low, other = soft ? base : String(low.dropLast(3)) + "ться"
+        guard kind(base) == 1, kind(base == low ? other : low) == 2, let j = ru.find(other) else { return nil }
+        let t = Commas.tokens(head + w + (next.map { " " + $0 } ?? ""), kind), z = tsya.infinitive(t, t.count - (next == nil ? 1 : 2), base: base, look: next != nil)
+        return (soft ? -z : z) > Float(next == nil ? tuning.tsya : tuning.tsyaNext) ? pretty(j, ru) : nil
+    }
     private func fixEnding(_ w: String, _ ctx: [(word: String, after: String)], _ lex: Lexicon) -> String? {
         let low = w.lowercased()
         if let r = Rules.endings[low] { return r }
@@ -481,9 +516,9 @@ public final class Corrector {
             let t = Commas.tokens(head + word, kind), n = t.count - 1, lim: Float = settings.level == .careful ? 1.6 : settings.level == .balance ? 0.7 : 0.2
             let to = word.lowercased() == "то" && n >= 1 && Rules.maybeTo.contains(t[n - 1].word.text.lowercased())   // «сказать что то»: подождём следующего слова
             if n >= 1, t[n].gap == 0, !to {
-                if n >= 2, t[n - 1].gap == 0, commas.score(t, n - 1, look: true) > lim, allowed(t, n - 1) { put(t[n - 1].word.text.count + 2, t[n - 2].word.text, t[n - 1].word.text) }
+                if n >= 2, t[n - 1].gap == 0, !(t[n - 1].word.text.lowercased() == "или" && word.lowercased() == "нет"), commas.score(t, n - 1, look: true) > lim, allowed(t, n - 1) { put(t[n - 1].word.text.count + 2, t[n - 2].word.text, t[n - 1].word.text) }
                 let u = keys.isEmpty ? t : Commas.tokens(h + word, kind)
-                if commas.score(u, u.count - 1, look: false) > lim, allowed(u, u.count - 1) { put(1, u[u.count - 2].word.text, u[u.count - 1].word.text) }
+                if word.lowercased() != "или", commas.score(u, u.count - 1, look: false) > lim, allowed(u, u.count - 1) { put(1, u[u.count - 2].word.text, u[u.count - 1].word.text) }
             }
         }
         if keys.isEmpty, !(word.lowercased() == "то" && Rules.maybeTo.contains(Corrector.context(head).first?.word.lowercased() ?? "")), let p = Corrector.context(head).first, !rejected("," + p.word.lowercased() + " " + word.lowercased()), let r = fixComma(head, word.lowercased(), Corrector.context(head)) { h = r; keys.append("," + p.word.lowercased() + " " + word.lowercased()) }

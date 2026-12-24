@@ -6,7 +6,7 @@ import Foundation
 import KlavaCore
 let a = CommandLine.arguments, touch = a.count > 4 ? a[4] != "clean" : true, shift: (Float, Float) = a.count > 4 && a[4] == "shift" ? (0.18, 0.14) : (0, 0)
 var st = Settings(); st.level = .init(rawValue: a.count > 3 ? a[3] : "balance")!; st.names = false
-let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.lm")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), settings: st)
+let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.lm")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), tsya: Commas(path: a[1] + "/tsya.bin"), settings: st)
 let lang: Lang = ProcessInfo.processInfo.environment["KLAVA_LANG"] == "en" ? .en : .ru   // язык, на котором печатают пальцы
 struct RNG: RandomNumberGenerator { var s: UInt64 = 42; mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s } }
 var g = RNG()
@@ -34,7 +34,7 @@ if a.count > 4, a[4] == "hyphen" {   // строка с пробелом вме�
     for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") {
         let q = line.split(separator: "\t").map(String.init); var t = ""
         for w in q[0].split(separator: " ") { let tail = w.reversed().prefix { !$0.isLetter }.reversed(); t += w.dropLast(tail.count); if let l = t.last, l.isLetter, let e = c.commit(t) { t = String(t.dropLast(e.delete)) + e.insert }; t += String(tail) + " " }
-        if q.count > 1 { need += 1; if t.lowercased().contains(q[1]) { ok += 1 } else { notes.append("НЕТ " + t) } }
+        if q.count > 1 { need += 1; if norm(t).replacingOccurrences(of: ",", with: "").contains(norm(q[1]).replacingOccurrences(of: ",", with: "")) { ok += 1 } else { notes.append("НЕТ " + t + "  ← " + q[1]) } }
         else { clean += 1; if t.filter({ $0 == "-" }).count > q[0].filter({ $0 == "-" }).count { bad += 1; notes.append("ЗРЯ " + t) } }
     }
     print("дефис поставлен в \(ok) из \(need), лишний в \(bad) из \(clean)"); if a.count > 5 { print(notes.shuffled().prefix(40).joined(separator: "\n")) }; exit(0)
@@ -49,6 +49,7 @@ if a.count > 4, a[4] == "next" {   // подсказки: угадано ли с
             h += tok + " " } }
     print(String(format: "подсказки: до первой буквы %.1f%%, после двух букв %.1f%%; серый хвост показан в %.1f%%, верен %.1f%%", 100 * Double(zero) / Double(n), 100 * Double(two) / Double(m), 100 * Double(g1) / Double(m), 100 * Double(g2) / Double(max(1, g1)))); exit(0)
 }
+var pauses: [String: [String: Int]] = [:]   // слово → запятая перед ним: нужна, поставлена
 var total = 0, typos = 0, left = 0, spoiled = 0, mended = 0, cWant = 0, cGot = 0, cRight = 0, worst = 0.0, spent = 0.0, calls = 0, notes: [String] = [], splitN = 0, splitOK = 0
 for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") {
     let truth = words(String(line)); var t = "", typed: [String] = [], k = 0
@@ -63,8 +64,10 @@ for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: 
     let got = words(t), al = lcs(truth.map(\.w), got.map(\.w)), ok = Set(al.map(\.0)); total += truth.count
     if typed.count == truth.count { for i in truth.indices { let wasOK = typed[i] == truth[i].w; if !wasOK { typos += 1; if ok.contains(i) { mended += 1 } else { left += 1; notes.append("\(truth[i].w):\(typed[i])") } } else if !ok.contains(i) { spoiled += 1; notes.append("ПОРЧА \(truth[i].w)") } } }
     cWant += truth.dropLast().filter(\.comma).count; cGot += got.dropLast().filter(\.comma).count; for (i, j) in al where truth[i].comma && got[j].comma { cRight += 1 }
+    if a.count > 5 { for (i, j) in al where i + 1 < truth.count && j + 1 < got.count && (truth[i].comma || got[j].comma) { let k = "\(truth[i].comma ? 1 : 0)\(got[j].comma ? 1 : 0)"; pauses[truth[i + 1].w, default: [:]][k, default: 0] += 1 } }
     if !touch { let q = truth.map(\.w); for i in stride(from: 1, to: q.count, by: 3) where !truth[i - 1].comma && !c.isKnown(q[i - 1] + q[i], .ru) { splitN += 1; let h = q[..<(i - 1)].joined(separator: " ") + (i > 1 ? " " : ""); let was = splitOK; if let e = c.commit(h + q[i - 1] + q[i]) { let r = String((h + q[i - 1] + q[i]).dropLast(e.delete)) + e.insert; if norm(r).replacingOccurrences(of: ",", with: "").hasSuffix(q[i - 1] + " " + q[i]) { splitOK += 1 } }; if was == splitOK { notes.append("СЛИП " + q[i - 1] + "|" + q[i]) } } }
 }
 func pct(_ x: Int, _ y: Int) -> String { String(format: "%.1f%%", 100 * Double(x) / Double(max(1, y))) }
 print("\(st.level.rawValue) \(touch ? "пальцами" : "без ошибок"): слов \(total), с ошибкой набрано \(typos) (\(pct(typos, total))), исправлено \(pct(mended, typos)); испорчено верных \(pct(spoiled, total - typos)); итог с ошибкой \(pct(left + spoiled, total)); запятые: найдено \(pct(cRight, cWant)), верных \(pct(cRight, cGot))\(splitN > 0 ? "; слипшиеся \(pct(splitOK, splitN)) из \(splitN)" : ""); мс \(String(format: "%.2f макс %.1f", spent / Double(calls), worst))")
 if a.count > 5 { print(notes.shuffled(using: &g).prefix(150).joined(separator: " | ")) }
+if a.count > 5 { print("запятые, лишние и пропущенные:", pauses.sorted { ($0.value["01"] ?? 0) + ($0.value["10"] ?? 0) > ($1.value["01"] ?? 0) + ($1.value["10"] ?? 0) }.prefix(45).map { "\($0.key) +\($0.value["01"] ?? 0) −\($0.value["10"] ?? 0) =\($0.value["11"] ?? 0)" }.joined(separator: "; ")) }

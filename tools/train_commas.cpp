@@ -1,4 +1,5 @@
 // Обучает модель запятых для клавиатуры: логистическая регрессия на хешированных признаках промежутка между словами.
+// С -DTSYA -DBITS_=18 тем же способом учит выбирать «тся» или «ться» (Resources/tsya.bin).
 // g++ -O3 -march=native -pthread; train_commas words.txt out.bin passes shard...   (d:файл означает реплики диалогов: берём все, качество меряем на них)
 // words.txt: «слово категория» (1 сказуемое, 2 инфинитив). Признаки повторены в Core/Sources/KlavaCore/Commas.swift.
 #include <cstdio>
@@ -19,14 +20,20 @@ using namespace std; typedef uint32_t u32;
 const u32 BITS = BITS_, N = 1u << BITS;
 unordered_map<u32, uint8_t> cat;
 struct W { u32 h, s; uint8_t c; };           // хеш слова, хеш окончания, категория
-struct G { W w; uint8_t brk; };               // brk перед словом: 0 пробел, 1 запятая, 2 граница
+struct G { W w; uint8_t brk; uint8_t end = 0; u32 base = 0; };   // brk перед словом: 0 пробел, 1 запятая, 2 граница; end: 1 «тся», 2 «ться», если бывает и то и другое
 static u32 fnv(const u32* p, int n) { u32 h = 2166136261u; for (int i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u; return h; }
 static inline u32 mix(u32 t, u32 a, u32 b = 0, u32 c = 0) { u32 h = t * 0x9E3779B1u; for (u32 x : {a, b, c}) { h ^= x; h *= 0x85EBCA6Bu; h ^= h >> 15; } h *= 0xC2B2AE35u; h ^= h >> 16; return h & (N - 1); }
 static vector<float> wt[2], g2[2];
 
 static void tokenize(const string& s, vector<G>& out) {
   out.clear(); int brk = 2; size_t i = 0, n = s.size(); u32 buf[64]; int k = 0; bool other = false;
-  auto flush = [&] { if (!k && !other) return; G g; if (other) { g.w = {1, 1, 0}; } else { while (k && buf[k-1] == '-') k--; if (!k) return; u32 h = fnv(buf, k); auto it = cat.find(h); int t = min(k, 3); g.w = {h, fnv(buf + k - t, t), it == cat.end() ? (uint8_t)0 : it->second}; } g.brk = brk; out.push_back(g); brk = 0; k = 0; other = false; };
+  auto flush = [&] { if (!k && !other) return; G g; if (other) { g.w = {1, 1, 0}; } else { while (k && buf[k-1] == '-') k--; if (!k) return; u32 h = fnv(buf, k); auto it = cat.find(h); int t = min(k, 3); g.w = {h, fnv(buf + k - t, t), it == cat.end() ? (uint8_t)0 : it->second}; } 
+#ifdef TSYA
+    if (!other && k > 5 && buf[k-1] == 0x44F && buf[k-2] == 0x441) { int soft = buf[k-3] == 0x44C, m = k - 2 - soft; if (buf[m-1] == 0x442) {
+      u32 v[64]; memcpy(v, buf, m * 4); v[m] = 0x441; v[m+1] = 0x44F; u32 a = fnv(v, m + 2); v[m] = 0x44C; v[m+1] = 0x441; v[m+2] = 0x44F; u32 b = fnv(v, m + 3); auto x = cat.find(a), y = cat.find(b);
+      if (x != cat.end() && y != cat.end() && x->second == 1 && y->second == 2) { g.end = 1 + soft; g.base = a; } } }
+#endif
+    g.brk = brk; out.push_back(g); brk = 0; k = 0; other = false; };
   while (i < n) {
     unsigned char c = s[i]; u32 u; if (c < 0x80) { u = c; i++; } else if (c < 0xE0) { u = (c & 31) << 6 | (s[i+1] & 63); i += 2; } else if (c < 0xF0) { u = (c & 15) << 12 | (s[i+1] & 63) << 6 | (s[i+2] & 63); i += 3; } else { u = 0xFFFF; i += 4; }
     if (u >= 0x410 && u <= 0x42F) u += 32; if (u == 0x401 || u == 0x451) u = 0x435;
@@ -66,8 +73,15 @@ int main(int ac, char** av) {
       while (getline(f, s)) { while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back(); if (!good(s, talk)) continue; int w = talk ? 2 : weight(s); u32 h = lineHash(s); bool held = h % 60 == 0; if (held != (p == passes)) continue; if (!held && w == 0 && h % 3) continue; if (held && !talk) continue;
         tokenize(s, t); n++; float lr = 0.12f * (w == 0 ? 0.6f : w == 1 ? 1.f : 1.6f) / (1 + p);
         for (int i = 1; i < (int)t.size(); i++) { if (t[i].brk == 2 || t[i].w.h == 1 || t[i-1].w.h == 1) continue; bool y = t[i].brk == 1;
+#ifdef TSYA   // та же модель, другой вопрос: «тся» или «ться»; само слово показываем без окончания
+          if (!t[i].end) continue; y = t[i].end == 2; W keep = t[i].w; const u32 tail[3] = {0x442, 0x441, 0x44F}; t[i].w = {t[i].base, fnv(tail, 3), t[i].brk};
+#endif
           for (int m = 0; m < 2; m++) { int k = feats(t, i, m, x); float z = 0; for (int j = 0; j < k; j++) z += wt[m][x[j]]; float pr = 1 / (1 + expf(-z)); if (held) { ev[m][q].push_back({z, y}); continue; }
-            float g = pr - y; if (fabsf(g) < 1e-3f) continue; for (int j = 0; j < k; j++) { float& G2 = g2[m][x[j]]; G2 += g * g; wt[m][x[j]] -= lr * g / sqrtf(G2); } } } }
+            float g = pr - y; if (fabsf(g) < 1e-3f) continue; for (int j = 0; j < k; j++) { float& G2 = g2[m][x[j]]; G2 += g * g; wt[m][x[j]] -= lr * g / sqrtf(G2); } }
+#ifdef TSYA
+          t[i].w = keep;
+#endif
+        } }
       fprintf(stderr, "pass %d shard %zu lines %ld\n", p, q, n); }); for (auto& a : th) a.join(); }
   FILE* o = fopen(av[2], "wb"); u32 hd[4] = {0x314D4F43u /*COM1*/, BITS, 0, 0}; float mx = 6.35f; float sc = mx / 127; memcpy(&hd[2], &sc, 4); fwrite(hd, 4, 4, o);
   for (int m = 0; m < 2; m++) { vector<int8_t> q(N); for (u32 i = 0; i < N; i++) q[i] = (int8_t)lrintf(max(-127.f, min(127.f, wt[m][i] / sc))); fwrite(q.data(), 1, N, o); } fclose(o);

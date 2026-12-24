@@ -4,9 +4,9 @@ import XCTest
 final class CorrectorTests: XCTestCase {
     static let res = ProcessInfo.processInfo.environment["KLAVA_RES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources").standardized.path
     static let ru = Lexicon(path: res + "/ru.klx", lang: .ru, grams: res + "/ru.lm")!, en = Lexicon(path: res + "/en.klx", lang: .en)!
-    static let commas = Commas(path: res + "/commas.bin")!
+    static let commas = Commas(path: res + "/commas.bin")!, tsya = Commas(path: res + "/tsya.bin")!
     var c: Corrector!
-    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas) }
+    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas, tsya: Self.tsya) }
 
     /// Печатает текст посимвольно, как это делает клавиатура.
     func type(_ s: String) -> String {
@@ -125,6 +125,16 @@ final class CorrectorTests: XCTestCase {
         check("что бы ты сделал", "что бы ты сделал"); check("как то раз", "как-то раз")
         check("что то случилось", "что-то случилось"); check("где то тут", "где-то тут"); check("хочу сказать что то важное", "хочу сказать что-то важное")
         check("это что то же самое", "это что то же самое"); check("это лучше чем то место", "это лучше, чем то место")
+    }
+    func testTogetherOrApart() {
+        check("по этому я не пришел", "поэтому я не пришёл"); check("обсудим по этому поводу", "обсудим по этому поводу"); check("от куда ты знаешь", "откуда ты знаешь"); check("ни кто не знает", "никто не знает")
+        check("мама сказала что бы я пришел", "мама сказала, чтобы я пришёл"); check("за чем ты это сделал", "зачем ты это сделал"); check("тоже самое было", "то же самое было"); check("по русски говори", "по-русски говори")
+        check("я тоже хочу", "я тоже хочу"); check("я пришел чтобы помочь", "я пришёл, чтобы помочь"); check("все нормально или нет", "все нормально или нет")
+    }
+    func testTsya() {
+        check("мне нравиться это", "мне нравится это"); check("он хорошо учиться", "он хорошо учится"); check("все получиться", "все получится"); check("хочу встретится с тобой", "хочу встретиться с тобой")
+        check("она любит купатся", "она любит купаться"); check("что случаеться", "что случается"); check("надо выспатся", "надо выспаться")
+        for t in ["мне нравится", "давай встретимся", "он не хочет учиться", "я не знаю, что делать", "хочу научиться готовить", "это не получится"] { check(t, t) }
     }
     /// Слово, которое само по себе похоже на настоящее, пересматривается, когда известно следующее.
     func testPreviousWordIsReconsidered() {

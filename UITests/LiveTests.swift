@@ -54,6 +54,17 @@ final class LiveTests: XCTestCase {
 
     private func skipIntro() { if let c = find(app, ["Продолжить", "Continue"], [.button], wait: 3) { press(c); sleep(2) } }
 
+    /// Переводчик в самом расширении: настоящая сеть и настоящий Google.
+    private func translate() {
+        guard let b = find(app, ["Переводчик"], [.button], wait: 3) else { return XCTFail("нет кнопки переводчика") }
+        press(b)
+        let done = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'how are you'")).firstMatch
+        let ok = done.waitForExistence(timeout: 15); shot("translate"); print("LIVE перевод:", ok ? done.label : "нет")
+        XCTAssertTrue(ok, "перевод не пришёл"); guard ok else { tree(app, "нет перевода"); return }
+        press(done); sleep(1); shot("translated"); XCTAssertTrue(text.lowercased().contains("how are you"), text)
+        if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
+    }
+
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()
@@ -68,6 +79,8 @@ final class LiveTests: XCTestCase {
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
+        type("что то случилось "); expect("привет, как дела что-то случилось "); shot("hyphen")
+        translate()
         let sp = key("Пробел")
         sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")

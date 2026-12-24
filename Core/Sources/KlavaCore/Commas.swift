@@ -49,6 +49,12 @@ public final class Commas {
         return out
     }
 
+    /// Для модели «тся/ться» (Resources/tsya.bin): больше нуля, если слову `i` нужно «ться». `base` — то же слово с «тся».
+    func infinitive(_ tokens: [Token], _ i: Int, base: String, look: Bool) -> Float {
+        guard tokens.indices.contains(i) else { return 0 }
+        var t = tokens; t[i].word = Word(hash: Commas.fnv(base.unicodeScalars.map { $0.value == 0x451 ? 0x435 : $0.value }), tail: Commas.fnv("тся".unicodeScalars.map(\.value)), kind: t[i].gap)
+        let z = score(t, i, look: look); return z < -90 ? 0 : z
+    }
     /// Уверенность, что перед словом `i` нужна запятая. `look`: следующее слово уже известно.
     func score(_ t: [Token], _ i: Int, look: Bool) -> Float {
         let a = i - 1; guard a >= 0, t[i].gap != 2, t[i].word.hash != 1, t[a].word.hash != 1 else { return -99 }

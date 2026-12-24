@@ -18,7 +18,7 @@ final class KeyboardTests: XCTestCase {
     }
     func type(_ s: String) { for c in s { c == " " ? brain.press(.space, repeated: false) : brain.key(brain.keys.shift != .off ? c.uppercased() : String(c), tap: Keys.centers[brain.keys.lang]?[c]) } }
 
-    func testDictionariesAreBundled() { XCTAssertNotNil(brain.corrector); XCTAssertNotNil(brain.corrector?.commas) }
+    func testDictionariesAreBundled() { XCTAssertNotNil(brain.corrector); XCTAssertNotNil(brain.corrector?.commas); XCTAssertNotNil(brain.corrector?.tsya); XCTAssertNotNil(brain.corrector?.ru.grams) }
     func testTypingLikeInTheVideo() { type("прмвет какдела"); type(" "); XCTAssertEqual(field.before, "привет, как дела ") }
     func testStartsLowercase() {
         XCTAssertEqual(brain.keys.shift, .off); type("да  "); XCTAssertEqual(field.before, "да. "); XCTAssertEqual(brain.keys.shift, .off); type("нет "); XCTAssertEqual(field.before, "да. нет ")
