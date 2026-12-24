@@ -328,6 +328,8 @@ final class KeyboardView: UIView {
     }
     /// Сколько раз подряд сработало удаление: после 20 удаляем словами.
     var deleteStreak: Int { repeats }
+    /// Палец ещё на клавише.
+    var busy: Bool { active != nil }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = active, touches.contains(t) else { return }

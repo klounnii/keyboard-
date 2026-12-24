@@ -43,6 +43,16 @@ final class Brain: UIView, KeyboardViewDelegate {
     static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 45.5 : 27.5) : width >= 410 ? 46.5 : 29.5 }
     /// Сколько стекла система рисует над нашим видом сама. На больших iPhone его нет.
     static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 410 ? 0 : 17 }
+    /// Стекла над нами может и не быть: если на «Клаву» переключились с другой клавиатуры, система его не рисует. Тогда это место занимаем сами,
+    /// иначе полоска прилипает к верхнему краю панели, а клавиатура ниже родной.
+    var bare = false { didSet { if bare != oldValue { setNeedsLayout() } } }
+    var roof: CGFloat { bare && bounds.width > 0 ? Brain.glass(width: bounds.width, compact: isCompact) : 0 }
+    /// Прямого способа узнать про стекло нет, но видно по высоте окна в самый первый момент. Клавиатуру открыли заново — окно сразу нашей высоты.
+    /// Переключились с другой — в нём ещё высота прежней. `past` — какой высоты «Клава» была в прошлый раз.
+    static func isBare(first h: CGFloat, width: CGFloat, compact: Bool, past: CGFloat) -> Bool {
+        guard glass(width: width, compact: compact) > 0 else { return false }; let own = height(width: width, compact: compact)
+        return KeyStyle.latest ? ![own, own + 17, past].contains { abs($0 - h) < 1 } : h - own > 245
+    }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     // MARK: скопированное
     let clip = Clip(); private var clipDenied = false, watch: Timer?
@@ -53,7 +63,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     private func pasteClip() {
         if !taps.isEmpty { closeWord() }; clip.take { [weak self] s in
-            guard let self else { return }; guard let s else { self.clipDenied = true; self.refresh(); return }
+            guard let self else { return }; guard case .text(let s) = s else { self.clipDenied = s == .denied; self.refresh(); return }
             self.input?.insert(s); self.pasted = String(s.suffix(60)); self.taps = []; self.last = nil; self.autoSpace = false; self.updateShift(); self.refresh()
         }
     }
@@ -74,9 +84,9 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: isCompact) + extra; keys.popup.room = h - 1
+        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: isCompact) + roof + extra; strip.roof = roof; keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
-        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; search?.frame = strip.frame
+        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; (panel as? EmojiPanel)?.bare = bare; search?.frame = strip.frame
     }
     private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; strip.isHidden = p is EmojiPanel; if p is EmojiPanel { onResize?() }; setNeedsLayout() }
     /// Вернуть клавиши. Панель отпускаем чуть позже: её кнопка ещё дорабатывает своё нажатие.
@@ -88,7 +98,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Насколько клавиатура сейчас выше обычного: меню эмодзи и поиск у Apple выше клавиш.
     var extra: CGFloat {
         if search != nil { return EmojiSearch.extra }; guard panel is EmojiPanel, bounds.width > 0 else { return 0 }
-        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact).height - Brain.height(width: bounds.width, compact: isCompact))
+        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact, bare: bare).height - Brain.height(width: bounds.width, compact: isCompact) - roof)
     }
     /// Телефон лежит. Знает контроллер, без него судим по высоте.
     var compact: Bool?
@@ -157,7 +167,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             if keys.page != .letters, c != ":" { /* как у Apple: остаёмся на цифрах до пробела */ }
         } else {
             autoSpace = false
-            if c.isLetter || c == "-" || c == "'" { if let tap { taps.append(tap) } else { taps.append(Tap(x: 9, y: 0)) }; last = nil } else { closeWord(sep: s) }
+            if c.isLetter || c == "-" || c == "'" { if let tap { taps.append(tap) } else { taps.append(Tap(x: 9, y: 0)) }; last = nil; early = false; rested() } else { closeWord(sep: s) }
             type(s)
         }
         if keys.shift == .on { keys.shift = .off }
@@ -166,12 +176,30 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     private func type(_ s: String, keepUndo: Bool = false) { input?.insert(s); if !keepUndo, !(s.first?.isLetter ?? false) { last = nil } }
 
+    /// После последнего слова пробел обычно не ставят, а сразу отправляют. Поэтому, когда палец остановился, исправляем и без пробела,
+    /// но только если это уже целое слово с опечаткой, а не его середина.
+    static let rest = 0.45
+    private var resting: DispatchWorkItem?, early = false
+    private func rested() {
+        resting?.cancel(); guard smart, search == nil, taps.count > 2 else { return }
+        let w = DispatchWorkItem { [weak self] in self?.finishWord() }; resting = w; DispatchQueue.main.asyncAfter(deadline: .now() + Brain.rest, execute: w)
+    }
+    func finishWord() {
+        guard smart, search == nil, panel == nil, !keys.busy, taps.count > 2, let t = input, let c = corrector, !isPasted(t.before), t.selected == nil, t.after.first?.isLetter != true else { return }
+        guard let e = c.finish(t.before, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower) else { return }
+        put(e, sep: "", in: t); early = true; taps = []; keepLower = false; updateShift(); refresh()
+    }
+
     /// Слово закончено: исправляем, учимся, запоминаем для отмены.
     @discardableResult private func closeWord(sep: String = "") -> Bool {
-        defer { taps = []; keepLower = false }
+        resting?.cancel(); defer { taps = []; keepLower = false; early = false }
         guard let t = input, smart, let c = corrector, !isPasted(t.before) else { return false }
+        if early, let l = last, t.before.hasSuffix(l.edit.insert) { last = (l.edit, sep); return true }   // уже исправили, пока палец отдыхал
         let before = t.before, touches = taps.contains { $0.x > 1 } ? nil : taps
         guard let e = c.commit(before, taps: touches, keepLower: keepLower) else { last = nil; learn(before); return false }
+        put(e, sep: sep, in: t); return true
+    }
+    private func put(_ e: Edit, sep: String, in t: TextTarget) {
         for _ in 0..<e.delete { t.deleteBackward() }
         t.insert(e.insert); last = (e, sep)
         let loud = e.fixes.contains { ![.sentence, .commas, .yo, .names].contains($0) }
@@ -179,7 +207,6 @@ final class Brain: UIView, KeyboardViewDelegate {
         dirty += 1; stats.add { $0.fixes += 1; $0.words += 1; if e.fixes.contains(.shortcut) { $0.saved += max(0, e.shown.count - e.original.count) } }
         strip.celebrate(e.shown, from: e.original, settings); if loud { sound.playFix() }
         if let l = e.switchTo { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang"); keys.announceLanguage() }
-        return true
     }
     private func learn(_ before: String, count: Bool = true) {
         guard !settings.eco, let c = corrector else { return }
@@ -203,7 +230,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             }
             return
         }
-        typing(); if search == nil, draftTakes(k) { return }
+        typing(); resting?.cancel(); if search == nil, draftTakes(k) { return }
         switch k {
         case .space:
             let now = Date().timeIntervalSince1970, b = t.before
@@ -214,8 +241,8 @@ final class Brain: UIView, KeyboardViewDelegate {
         case .enter: closeWord(sep: "\n"); t.insert("\n"); last = nil; autoSpace = false; if keys.page != .letters { keys.page = .letters }
         case .backspace:
             autoSpace = false; if smart { corrector?.erasing(t.before) }
-            if !repeated, settings.undoBackspace, let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.fixes.contains(where: { [.typo, .layout, .split, .join, .shortcut, .endings].contains($0) }) { undo(keepSeparator: false); return }
-            last = nil; if !taps.isEmpty { taps.removeLast() }
+            if !repeated, !early, settings.undoBackspace, let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.fixes.contains(where: { [.typo, .layout, .split, .join, .shortcut, .endings].contains($0) }) { undo(keepSeparator: false); return }
+            last = nil; early = false; resting?.cancel(); if !taps.isEmpty { taps.removeLast() }
             if repeated, keys.deleteStreak > 20, t.selected == nil {
                 var b = t.before; while let c = b.last, c.isWhitespace { t.deleteBackward(); b.removeLast() }
                 while let c = b.last, !c.isWhitespace { t.deleteBackward(); b.removeLast() }

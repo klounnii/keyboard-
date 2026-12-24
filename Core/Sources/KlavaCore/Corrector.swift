@@ -103,6 +103,8 @@ public final class Corrector {
         if low.contains("-") { let p = low.split(separator: "-"); return p.count > 1 && p.allSatisfy { isKnown(String($0), l) } }
         return false
     }
+    func seams(_ lex: Lexicon) -> Seams { if let s = joints[lex.lang] { return s }; let s = Seams(lex); joints[lex.lang] = s; return s }
+    private var joints: [Lang: Seams] = [:]
     private func pretty(_ i: Int, _ lex: Lexicon) -> String { lex.word(i, yo: true) }
 
     // MARK: слово закончено
@@ -146,7 +148,7 @@ public final class Corrector {
         for (c, t) in zip(word, taps) { if let m = Keys.centers[l]?[c], Keys.distance(m, t, l) < 1.2 { memory.aimed(c, (t.x - m.x) * Float(l == .ru ? 11 : 10), t.y - m.y) } }
     }
 
-    private func evaluate(_ before: String, taps rawTaps: [Tap]?, keepLower: Bool) -> Edit? {
+    func evaluate(_ before: String, taps rawTaps: [Tap]?, keepLower: Bool) -> Edit? {
         found = nil; placing = ""; denied = ""; insisted = ""
         guard !settings.paused else { return nil }
         let taps = rawTaps.map { memory.straighten($0, Corrector.script(before.split(separator: " ").last.map(String.init) ?? "") ?? .ru) }
@@ -286,8 +288,9 @@ public final class Corrector {
         case .bold: return Tuning(floor: -1, margin: 0, splitFloor: 2.2, swap: 0.9, rethink: 0.1)
         }
     }
-    private func maxCost(_ n: Int, _ touch: Bool) -> Float { 1.1 * (n == 1 ? (touch ? 0.95 : 0) : n == 2 ? (touch ? 0.95 : 0) : n == 3 ? (touch ? 1.1 : 0.95) : n <= 5 ? 1.35 : n <= 8 ? 2.05 : 2.6) }
+    func maxCost(_ n: Int, _ touch: Bool) -> Float { 1.1 * (n == 1 ? (touch ? 0.95 : 0) : n == 2 ? (touch ? 0.95 : 0) : n == 3 ? (touch ? 1.1 : 0.95) : n <= 5 ? 1.35 : n <= 8 ? 2.05 : 2.6) }
 
+    public func debug(_ w: String, _ taps: [Tap]?) -> String { guard let c = ru.encode(w) else { return "" }; return candidates(c, ru, Near(ru.start), taps: taps).prefix(5).map { "\(ru.word($0.id)) \(String(format: "%.2f/%.2f", $0.score, $0.cost)) \(ru.flags($0.id).contains(.rude))" }.joined(separator: "; ") } // ВРЕМЕННО
     private typealias Candidate = (id: Int, score: Double, cost: Float)
     private func candidates(_ code: [UInt8], _ lex: Lexicon, _ near: Near, taps: [Tap]?) -> [Candidate] {
         let costs = KeyCosts(lex, taps: taps, typed: code.count), lam = tuning.lambda
@@ -326,7 +329,14 @@ public final class Corrector {
             if lex.lang == .ru, let r = tsyaSpelling(low) { return (r, .endings) }
             if lex.lang == .en, let r = Rules.english[low] { return (r, .typo) }
         }
-        guard let code = lex.encode(low), !Rules.isPlayful(low), lex.lang == .en || !Rules.isRude(low) else { return nil }
+        guard let code = lex.encode(low), !Rules.isPlayful(low) else { return nil }
+        /// Слипшиеся слова с опечатками. Одно слово с опечаткой выигрывает, если оно вероятнее.
+        func unglued(_ typo: Double?) -> (String, Fix)? {
+            guard settings.split, Glue.mode > 0, let u = unglue(code, lex, near, taps: taps, over: typo) else { return nil }
+            if lex.lang == .ru, Rules.isRude(low), u.contains(where: { seams(lex).preps.contains($0) || seams(lex).negs.contains($0) || lex.len($0) == 1 && $0 != seams(lex).me }) { return nil }   // «заебал» — не «за ебал»
+            found = nil; return (u.map { pretty($0, lex) }.joined(separator: " "), .split)
+        }
+        if lex.lang == .ru, Rules.isRude(low) { return isKnown(low, .ru) ? nil : unglued(nil) }   // сами ругательства не трогаем, только отделяем от соседей
         let t = tuning
         let single = code.count == 1 && lex.lang == .ru && !Rules.shortWords.contains(low)
         if isKnown(low, lex.lang) || single {
@@ -356,13 +366,16 @@ public final class Corrector {
         var typo: (String, Double)?
         if settings.typos {
             let cs = candidates(code, lex, near, taps: taps)
-            if let b = cs.first, b.score >= t.floor, !lex.flags(b.id).contains(.rude) || (memory.words[lex.word(b.id)] ?? 0) > 1 {
+            /// Ругательство вместо опечатки ставим, только если промах мал, а приличного похожего слова нет: «бялть».
+            func meant(_ b: Candidate) -> Bool { !lex.flags(b.id).contains(.rude) || (memory.words[lex.word(b.id)] ?? 0) > 1 || code.count > 3 && b.cost <= 1.05 && b.score > (cs.first { !lex.flags($0.id).contains(.rude) }?.score ?? -9) + 1 }
+            if let b = cs.first, b.score >= t.floor, meant(b) {
                 let second = cs.dropFirst().first?.score ?? -9
                 if b.score - second >= t.margin || b.cost < 0.6 { typo = (pretty(b.id, lex), b.score) }
             }
             if let b = cs.first, !lex.flags(b.id).contains(.rude) { keep(low, typo?.0 ?? low, near, lex, cs, own: typo == nil ? (nil, max(t.floor, b.score) + 0.3) : nil) }
         }
-        if settings.split, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
+        if settings.split, Glue.mode != 1, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
+        if let u = unglued(typo?.1) { return u }
         return typo.map { ($0.0, .typo) }
     }
 

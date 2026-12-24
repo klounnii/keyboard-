@@ -102,6 +102,22 @@ final class KeyboardTests: XCTestCase {
         var apple = 0; brain.onSystemKeyboards = { apple += 1 }; e.onApple?(); XCTAssertEqual(apple, 1)
     }
 
+    /// Система рисует над нами стекло не всегда. Где бы его ни было, полоска, меню эмодзи и вся клавиатура стоят на экране одинаково.
+    func testNothingSticksToTheTopEdge() throws {
+        let w: CGFloat = 390, glass = Brain.glass(width: w, compact: false); brain.compact = false
+        func grow() { brain.frame = CGRect(x: 0, y: 0, width: w, height: Brain.height(width: w, compact: false) + brain.roof + brain.extra); brain.setNeedsLayout(); brain.layoutIfNeeded(); brain.strip.setNeedsLayout(); brain.strip.layoutIfNeeded(); brain.panel?.setNeedsLayout(); brain.panel?.layoutIfNeeded() }
+        grow(); let h = brain.bounds.height, y = brain.strip.textMidY
+        brain.bare = true; grow(); XCTAssertEqual(brain.bounds.height, h + glass); XCTAssertEqual(brain.strip.textMidY, y + glass, accuracy: 0.1); XCTAssertEqual(brain.strip.sideIcons[0].height, brain.strip.bounds.height)
+        brain.press(.emoji, repeated: false); grow(); var e = try XCTUnwrap(brain.panel as? EmojiPanel); let tall = brain.bounds.height - e.fieldFrame.minY; XCTAssertEqual(e.fieldFrame.minY, 10, accuracy: 0.1); brain.closePanel()
+        brain.bare = false; grow(); XCTAssertEqual(brain.bounds.height, h); brain.press(.emoji, repeated: false); grow(); e = try XCTUnwrap(brain.panel as? EmojiPanel); XCTAssertEqual(brain.bounds.height - e.fieldFrame.minY, tall, accuracy: 0.1); XCTAssertEqual(e.fieldFrame.minY, glass > 0 ? 0 : 10, accuracy: 0.1)
+    }
+    func testGlassIsGuessedByFirstHeight() {
+        let own = Brain.height(width: 390, compact: false), glass = Brain.glass(width: 390, compact: false); guard glass > 0 else { return }
+        func bare(_ h: CGFloat, _ past: CGFloat) -> Bool { Brain.isBare(first: h, width: 390, compact: false, past: past) }
+        if KeyStyle.latest { XCTAssertTrue(bare(277, own)); XCTAssertTrue(bare(277, 0)); for h in [own, own + 17] { XCTAssertFalse(bare(h, 0)) }; XCTAssertFalse(bare(305, 305)) } else { XCTAssertTrue(bare(505, own)); XCTAssertFalse(bare(471, own)); XCTAssertFalse(bare(461, own)) }
+        XCTAssertFalse(Brain.isBare(first: 300, width: 440, compact: false, past: 0)); XCTAssertFalse(Brain.isBare(first: 300, width: 694, compact: true, past: 0))
+    }
+
     // MARK: скопированное
     private func copied(_ s: String?, count: Int) -> () -> Int { var reads = 0; brain.clip.source = .init(count: { count }, has: { s != nil }, read: { reads += 1; return s }); return { reads } }
     private func wait(_ ok: @escaping () -> Bool) { let end = Date().addingTimeInterval(3); while !ok(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } }
@@ -137,6 +153,23 @@ final class KeyboardTests: XCTestCase {
         defer { brain.watchClipboard(false) }; watch(); brain.layoutIfNeeded(); brain.strip.layoutIfNeeded(); let i = brain.strip.sideIcons, s = brain.strip.slotFrames, W = brain.strip.bounds.width
         XCTAssertEqual(i.count, 2); XCTAssertEqual(i[0].midX, W - i[1].midX, accuracy: 0.01); XCTAssertEqual(i[0].minY, i[1].minY); XCTAssertEqual(i[0].height, i[1].height)
         XCTAssertEqual(s[1].midX, W / 2, accuracy: 0.01); XCTAssertEqual(s[0].minX, W - s[2].maxX, accuracy: 0.01); for n in ["translate", "paste", "close"] { XCTAssertNotNil(EmojiIcons.image(n), n) }
+    }
+    // MARK: слипшиеся слова и последнее слово
+    func testGluedWordsWithTypos() {
+        for (t, want) in [("он понялчтткриво ", "он понял, что криво "), ("какмдела ", "как дела "), ("яхочуспать ", "я хочу спать "), ("чтотыделаешь ", "что ты делаешь "), ("приветкпкдела ", "привет, как дела "), ("ура бялть ", "ура блять "), ("автосервис ", "автосервис ")] {
+            field.before = ""; brain.contextChanged(external: true); type(t); XCTAssertEqual(field.before, want)
+        }
+    }
+    /// Сразу после последнего слова жмут «Отправить», пробела не будет.
+    func testLastWordIsFixedWhenFingerRests() {
+        type("он понялчтткриво"); XCTAssertEqual(field.before, "он понялчтткриво"); wait { self.field.before != "он понялчтткриво" }; XCTAssertEqual(field.before, "он понял, что криво")
+        type(" "); XCTAssertEqual(field.before, "он понял, что криво "); brain.flush(); brain.strip.onTap?(.undo); XCTAssertEqual(field.before, "он понялчтткриво ")
+        field.before = ""; brain.contextChanged(external: true); type("прмвет"); brain.finishWord(); XCTAssertEqual(field.before, "привет"); type("ик"); XCTAssertEqual(field.before, "приветик")
+        // человек сам заметил опечатку и стирает: стираем букву, а не отменяем исправление
+        field.before = ""; brain.contextChanged(external: true); type("прмвет"); brain.finishWord(); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "приве")
+    }
+    func testWordInProgressIsLeftAlone() {
+        for w in ["прив", "прмв", "сдел", "какд", "какаято", "чтот", "здравств", "непонят", "ладн", "хорош", "пож"] { field.before = ""; brain.contextChanged(external: true); type(w); brain.finishWord(); if w != "какаято" { XCTAssertEqual(field.before, w) } }
     }
     func testEmojiOpensFast() {
         var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }

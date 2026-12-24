@@ -3,10 +3,10 @@ name: Проба
 on: workflow_dispatch
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { include: [{ os: xcode-27, model: e }, { os: macos-26, model: e }, { os: xcode-27, model: Pro }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ os: xcode-27, model: e }, { os: macos-26, model: e }, { os: macos-26, model: Pro }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
-    env: { MODEL: "${{ matrix.model }}", PROBE: 400 }
+    env: { MODEL: "${{ matrix.model }}", PROBE: 400, ONLY: testPlacement }
     steps:
       - uses: actions/checkout@v4
       - run: (which xcodegen || brew install --quiet xcodegen) && xcodegen generate

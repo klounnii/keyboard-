@@ -20,7 +20,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         brain.onSystemKeyboards = { [weak self] in self?.advanceToNextInputMode() }
     }
     override func viewWillAppear(_ a: Bool) {
-        super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.closePanel(); brain.reload(); traits(); field(); brain.contextChanged(external: true); resize()
+        super.viewWillAppear(a); opening = true; brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.closePanel(); brain.reload(); traits(); field(); brain.contextChanged(external: true); resize()
     }
     override func viewDidAppear(_ a: Bool) {
         super.viewDidAppear(a); defer { appeared() }; resize(); traits(); brain.contextChanged(external: true); brain.watchClipboard(true)
@@ -33,12 +33,21 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         #endif
     }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right, .bottom] }
-    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.watchClipboard(false); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
-    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); UserDefaults.standard.set(Double(tall.constant), forKey: "past"); brain.watchClipboard(false); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); guess(); resize() }
+    /// Пока клавиатура открывается, окно сначала во весь экран, потом один раз принимает начальную высоту. По ней и узнаём, есть ли над нами стекло.
+    private var opening = false
+    private func guess() {
+        guard opening, view.window != nil, view.bounds.width > 0, view.bounds.height > 0, view.bounds.height < UIScreen.main.bounds.height - 1 else { return }; opening = false
+        brain.bare = Brain.isBare(first: view.bounds.height, width: view.bounds.width, compact: traitCollection.verticalSizeClass == .compact, past: UserDefaults.standard.double(forKey: "past"))
+        #if DEBUG && canImport(os)
+        Store.probe("вид начальная высота \(view.bounds.height), прошлая \(UserDefaults.standard.double(forKey: "past")), без стекла \(brain.bare)")
+        #endif
+    }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
     private func content(_ w: CGFloat) -> CGFloat {
         let low = traitCollection.verticalSizeClass == .compact; if brain?.compact != low { brain?.compact = low; brain?.setNeedsLayout() }
-        return Brain.height(width: w, compact: low) + (brain?.extra ?? 0)
+        return Brain.height(width: w, compact: low) + (brain?.bare == true ? Brain.glass(width: w, compact: low) : 0) + (brain?.extra ?? 0)
     }
     #if DEBUG && canImport(os)
     /// Для сквозного теста: где система разместила клавиатуру и чем отличаются случаи с пустой полосой над ней и без.

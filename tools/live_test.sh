@@ -13,7 +13,7 @@ xcrun simctl spawn "$id" defaults write -g AppleLanguages -array ru-RU
 for k in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences $k -bool true; xcrun simctl spawn "$id" defaults write com.apple.Preferences $k -bool true; done
 xcrun simctl ui "$id" appearance dark
 xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
-xcodebuild test-without-building -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd -parallel-testing-enabled NO 2>&1 | tee build/live.log | grep -E "error:|Test Case|Executed|LIVE|\*\*"; code=${PIPESTATUS[0]}
+xcodebuild test-without-building -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd -parallel-testing-enabled NO -only-testing:KlavaUITests/LiveTests/${ONLY:-testRealKeyboard} 2>&1 | tee build/live.log | grep -E "error:|Test Case|Executed|LIVE|\*\*"; code=${PIPESTATUS[0]}
 sed -n '/TREE/,/ENDTREE/p' build/live.log | cut -c1-170 | head -900
 echo "== размещение"; xcrun simctl spawn "$id" log show --last 12m --style compact --predicate 'subsystem == "com.klava.probe"' 2>/dev/null | sed -nE 's/^[0-9-]+ ([0-9:.]+) .*KLAVA-PROBE/\1/; s/([0-9]+\.[0-9])[0-9]{2,}/\1/g; /вид|буфер|Notification/p' | cut -c1-1500 | head -${PROBE:-60}
 echo "== расширение в системе"; xcrun simctl spawn "$id" launchctl list 2>/dev/null | grep -i klava; xcrun simctl spawn "$id" defaults read -g AppleKeyboards

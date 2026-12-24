@@ -166,16 +166,18 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         var first: CGFloat { last + pitch * CGFloat(rows - 1) }
         var height: CGFloat { first + head + find + 20 + top }
     }
-    static func shape(width: CGFloat, compact: Bool) -> Shape {
-        let top: CGFloat = 10
+    static func shape(width: CGFloat, compact: Bool, bare: Bool = false) -> Shape {
+        // У Apple над полем поиска 10 pt. Если сверху есть системное стекло, свой отступ не нужен.
+        let top: CGFloat = Brain.glass(width: width, compact: compact) > 0 && !bare ? 0 : 10
         if compact { return KeyStyle.latest ? Shape(tabs: 21, last: 64, pitch: 45.33, rows: 3, head: 30.5, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) : Shape(tabs: 19, last: 62.3, pitch: 45.33, rows: 3, head: 30, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) }
         // Разделы у Apple на 2,7 pt ниже, но там кружок выбранного срезал бы край нашего окна.
         return Shape(tabs: 15, last: 71, pitch: 52, rows: 4, head: 13, find: 35, col: 52, side: 7.2, between: 14, top: top, size: 36, titled: false)
     }
     var compact = false { didSet { setNeedsLayout() } }
+    var bare = false { didSet { setNeedsLayout() } }
     override func layoutSubviews() {
         super.layoutSubviews(); let all = bounds.width, H = bounds.height; guard all > 0 else { return }
-        let g = EmojiPanel.shape(width: all, compact: compact), W = min(all, g.width ?? all), X = (all - W) / 2, wide = g.width != nil, k = W / 390
+        let g = EmojiPanel.shape(width: all, compact: compact, bare: bare), W = min(all, g.width ?? all), X = (all - W) / 2, wide = g.width != nil, k = W / 390
         if size != g.size { size = g.size; grid.reloadData() }; titles.forEach { $0.isHidden = !g.titled }
         let one = H - g.first, title = one - g.head
         field.frame = CGRect(x: X + 9, y: title - g.find - 20, width: W - 18, height: 40)

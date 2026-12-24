@@ -8,6 +8,7 @@ final class Clip {
     }
     /// Пусто; есть текст; текст скопировали только что и ещё не вставляли.
     enum State { case empty, old, fresh }
+    enum Got: Equatable { case text(String), none, denied }
     static let life = 180.0, quick = 0.35   // сколько секунд скопированное считается свежим; отказ быстрее этого iOS даёт не спрашивая
     var source = Source.system, now: () -> Double = { Date().timeIntervalSince1970 }, onChange: (() -> Void)?
     private(set) var state = State.empty { didSet { if state != oldValue { onChange?() } } }
@@ -26,16 +27,17 @@ final class Clip {
         busy = false; if n != seen { seen = n; since = now() }; let age = now() - since
         state = !has ? .empty : n == done || age > Clip.life || age < 0 ? .old : .fresh
     }
-    /// Прочитать и отдать. nil — iOS не разрешила. Пока она спрашивает, чтение ждёт ответа, поэтому не на главном потоке.
+    /// Прочитать и отдать. Пока она спрашивает, чтение ждёт ответа, поэтому не на главном потоке.
     /// Если отказ пришёл сразу и без вопроса, пробуем ещё раз с главного.
-    func take(_ f: @escaping (String?) -> Void) {
+    func take(_ f: @escaping (Got) -> Void) {
         guard !reading else { return }; reading = true; let s = source
         queue.async { [weak self] in
+            guard s.has() else { return DispatchQueue.main.async { self?.reading = false; self?.state = .empty; f(.none) } }
             let n = s.count(), t = CACurrentMediaTime(), x = s.read(), spent = CACurrentMediaTime() - t; Clip.log("в стороне", x, spent)
             DispatchQueue.main.async {
                 guard let self else { return }; var x = x
                 if x == nil, spent < Clip.quick { let t = CACurrentMediaTime(); x = s.read(); Clip.log("на главном", x, CACurrentMediaTime() - t) }
-                self.reading = false; if x != nil { self.seen = n; self.done = n; self.state = .old }; f(x)
+                self.reading = false; if x != nil { self.seen = n; self.done = n; self.state = .old }; f(x.map { .text($0) } ?? .denied)
             }
         }
     }

@@ -63,6 +63,7 @@ final class LiveTests: XCTestCase {
     private func paste() {
         UIPasteboard.general.string = "из буфера"
         guard let b = find(app, ["Вставить скопированное"], [.button], wait: 6) else { shot("нет-вставки"); return XCTFail("скопированное не предложено") }
+        let seen = Date().addingTimeInterval(8); while b.value as? String != "есть текст", Date() < seen { usleep(200_000) }; print("LIVE \(clock) скопированное: \(b.value ?? "-")")
         shot("clip"); press(b); sleep(2); shot("clip-ask"); print("LIVE \(clock) нажали вставку")
         for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 12) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
         let end = Date().addingTimeInterval(8); while !text.contains("из буфера"), Date() < end { usleep(300_000) }
@@ -112,13 +113,6 @@ final class LiveTests: XCTestCase {
         press(f); sleep(3); return true
     }
     private var clock: String { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f.string(from: Date()) }
-    /// Свернуть и вернуться с открытой клавиатурой: iOS при этом то рисует над чужой клавиатурой пустую полосу, то нет.
-    private func returns() {
-        func look(_ how: String) { if !key("й").waitForExistence(timeout: 2) { press(app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch); sleep(2) }; print("LIVE \(clock) \(how)"); _ = place(how); shot("back") }
-        print("LIVE \(clock) первое открытие")
-        for i in 1...2 { XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); look("после возврата \(i)") }
-        prefs.activate(); sleep(3); app.activate(); sleep(3); look("после другого приложения")
-    }
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
     private func gaps() {
         func at(_ x: CGFloat, _ y: CGFloat) { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
@@ -154,20 +148,38 @@ final class LiveTests: XCTestCase {
         if let b = find(app, ["АБВ", "ABC", "Следующая клавиатура", "Русский"], [.key, .button], wait: 2) { press(b); sleep(2) }; shot("emoji-back")
     }
 
+    /// Выбрать «Клаву» глобусом.
+    private func choose() {
+        for _ in 0..<4 where !ours {
+            guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
+            press(g); sleep(3); skipIntro(); shot("globe")
+        }
+    }
+    /// Как бы ни открыли «Клаву», она той же высоты, что родная, и ничего не прилипает к верхнему краю.
+    /// iOS то рисует над чужой клавиатурой пустую полосу, то нет: смотря переключились на неё или открыли заново.
+    func testPlacement() throws {
+        continueAfterFailure = true; enableInSettings(); guard openApp() else { return XCTFail("приложение не открылось") }
+        skipIntro(); let apple = place("Apple"); choose(); XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }
+        func check(_ how: String) { if !key("й").waitForExistence(timeout: 2) { press(app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch); sleep(2) }; print("LIVE \(clock) \(how)"); compare(how, apple, place(how)); shot("place") }
+        func emoji(_ how: String) { press(key("Эмодзи")); sleep(2); shot("place-emoji"); if let s = try? app.snapshot() { print("LIVE \(how) эмодзи"); func go(_ e: XCUIElementSnapshot) { if e.label == "Поиск эмодзи" || e.frame.width == s.frame.width && e.frame.minY > 300 { print("LIVE рамка \(how) \(e.label) \(e.frame)") }; e.children.forEach(go) }; go(s) } }
+        check("переключились"); emoji("переключились"); if let b = find(app, ["АБВ"], [.button], wait: 3) { press(b); sleep(1) }; check("из эмодзи")
+        XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); check("вернулись")
+        emoji("вернулись"); XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); check("свернули в эмодзи")
+        if let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) { press(g); sleep(3); shot("other"); choose(); check("туда и обратно") }
+        prefs.activate(); sleep(3); app.activate(); sleep(3); check("после другого приложения")
+        app.terminate(); sleep(1); if openApp() { check("приложение запустили заново"); type("да "); paste(); emoji("в конце") }
+    }
+
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()
         guard openApp() else { return XCTFail("приложение не открылось") }
         skipIntro(); shot("start"); let apple = ours ? nil : place("Apple"), appleLying = ours ? nil : lying("Apple")
         if !ours { appleEmoji(); if !key("й").waitForExistence(timeout: 2) { guard openApp() else { return XCTFail("приложение не открылось после эмодзи") } } }
-        for _ in 0..<4 where !ours {
-            guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
-            press(g); sleep(3); skipIntro(); shot("globe")
-        }
-        shot("klava")
+        choose(); shot("klava")
         if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
-        compare("стоя", apple, place("Клава")); returns()
+        compare("стоя", apple, place("Клава"))
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
