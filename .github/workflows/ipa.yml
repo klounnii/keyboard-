@@ -1,0 +1,21 @@
+# Только файл для установки, без проверок. Машин macOS часто не хватает, поэтому просим сразу разные: какая освободится первой.
+name: IPA быстро
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  ipa:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26-intel, macos-15-intel, macos-26, macos-15] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: IPA
+        run: |
+          ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1); echo "Xcode: $x"; sudo xcode-select -s "$x"; xcodebuild -version
+          which xcodegen || brew install --quiet xcodegen
+          xcodegen generate && bash tools/make_ipa.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: "Klava-ipa-${{ matrix.os }}", path: build/Klava.ipa, if-no-files-found: error }
