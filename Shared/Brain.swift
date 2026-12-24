@@ -38,7 +38,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var keepLower = false   // Shift сняли вручную в начале фразы
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
-    static let stripHeight: CGFloat = KeyStyle.modern ? 47 : 45
+    static let stripHeight: CGFloat = KeyStyle.modern ? 46.5 : 45   // у родной от верха панели до клавиш 52 pt
     var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
     override init(frame: CGRect) {

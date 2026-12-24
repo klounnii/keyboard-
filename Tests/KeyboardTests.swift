@@ -58,6 +58,16 @@ final class KeyboardTests: XCTestCase {
         brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
         for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThan(h.height, 44, s); XCTAssertGreaterThanOrEqual(h.minY, -Brain.stripHeight, s); XCTAssertGreaterThanOrEqual(h.minX, 0, s); XCTAssertLessThanOrEqual(h.maxX, brain.bounds.width, s) }
     }
+    /// Размеры сняты по снимку родной клавиатуры iOS 26 на экране шириной 390 pt.
+    func testSizesMatchApple() throws {
+        guard KeyStyle.modern else { throw XCTSkip("размеры новой клавиатуры, iOS 26") }
+        brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.stripHeight + KeyboardView.height(width: 390, compact: false)); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
+        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY) }
+        let want: [(KeyKind, CGRect)] = [(.char("й"), CGRect(x: 6.6, y: 52, width: 28.7, height: 43)), (.char("ф"), CGRect(x: 6.6, y: 106, width: 28.7, height: 43)), (.shift, CGRect(x: 6.6, y: 160, width: 28.7, height: 43)),
+            (.page(.numbers), CGRect(x: 6.6, y: 214, width: 41.7, height: 43)), (.emoji, CGRect(x: 54.4, y: 214, width: 42, height: 43)), (.space, CGRect(x: 102.4, y: 214, width: 185.3, height: 43)), (.enter, CGRect(x: 293.7, y: 214, width: 90, height: 43))]
+        for (k, w) in want { let r = f(k); for (a, b) in [(r.minX, w.minX), (r.minY, w.minY), (r.width, w.width), (r.height, w.height)] { XCTAssertEqual(a, b, accuracy: 0.35, "\(k) \(r)") } }
+        XCTAssertEqual(brain.bounds.height, 260, accuracy: 0.1)
+    }
     /// iOS не отдаёт расширению касания по прозрачным местам: заливка нужна во всех темах, иначе промежутки между клавишами мертвы.
     func testGapsBetweenKeysAreTouchable() {
         for t in [Settings.Theme.system, .light, .dark] { for dark in [false, true] {

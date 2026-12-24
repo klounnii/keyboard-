@@ -154,7 +154,17 @@ final class KeyboardView: UIView {
     private var timer: Timer?, holdTimer: Timer?, trackpad = false, consumed = false, repeats = 0
     private var lastShift: TimeInterval = 0
 
-    static func height(width: CGFloat, compact: Bool) -> CGFloat { compact ? 162 : width >= 700 ? 260 : width >= 410 ? 226 : 216 }
+    /// Ряды: шаг, зазор между клавишами и отступ под последним рядом. Для iOS 26 снято с родной клавиатуры:
+    /// клавиша 43 pt, зазор 11, снизу 3 — дальше сразу начинается системная панель с глобусом.
+    struct Grid { var pitch: CGFloat, gap: CGFloat, foot: CGFloat; var height: CGFloat { pitch * 4 - gap / 2 + foot } }
+    static func grid(width: CGFloat, compact: Bool) -> Grid {
+        if compact { return Grid(pitch: 40.5, gap: 7, foot: 3.5) }
+        if width >= 700 { return Grid(pitch: 65, gap: 11, foot: 5.5) }
+        guard KeyStyle.modern else { return Grid(pitch: width >= 410 ? 56.5 : 54, gap: 11, foot: 5.5) }
+        return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 5) : Grid(pitch: 54, gap: 11, foot: 3)
+    }
+    static func height(width: CGFloat, compact: Bool) -> CGFloat { grid(width: width, compact: compact).height }
+    private var pitch: CGFloat { let g = Self.grid(width: bounds.width, compact: bounds.height < 180); return max(1, (bounds.height + g.gap / 2 - g.foot) / 4) }
 
     override init(frame: CGRect) { super.init(frame: frame); isMultipleTouchEnabled = true; clipsToBounds = false; rebuild() }
     required init?(coder: NSCoder) { fatalError() }
@@ -182,17 +192,17 @@ final class KeyboardView: UIView {
         super.layoutSubviews()
         let W = bounds.width, H = bounds.height; guard W > 0, H > 0 else { return }
         popup.frame = bounds
-        let compact = H < 180, gap: CGFloat = KeyStyle.modern ? 6.1 : lang == .ru && page == .letters && W < 700 ? 5 : 6, rowH = H / 4, vgap: CGFloat = compact ? 7 : KeyStyle.modern ? 13.3 : 11
-        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = (KeyStyle.modern ? 6.8 : 3) - gap / 2, unit = (W - side * 2) / cols
+        let gap: CGFloat = KeyStyle.modern ? 6 : lang == .ru && page == .letters && W < 700 ? 5 : 6, rowH = pitch, vgap = Self.grid(width: W, compact: H < 180).gap
+        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = (KeyStyle.modern ? 6.5 : 3) - gap / 2, unit = (W - side * 2) / cols
         var it = caps.makeIterator()
         for (y, row) in rows().enumerated() {
             var x = side
             var widths = [CGFloat](repeating: unit, count: row.count)
             if y == 3 {
-                // доли сняты с родной клавиатуры: 123 и смайлик по 41 pt, ввод 89 pt при ширине 390
-                let small = W * 0.106 + gap, n = row.count
+                // как у родной: ввод занимает две с половиной английские клавиши, 123 и смайлик делят такую же ширину
+                let letter = (W - side * 2) / 10 - gap, enter = letter * 2.5 + gap * 1.5, small = (enter + gap) / 2, n = row.count
                 for i in 0..<(n - 2) { widths[i] = small }
-                widths[n - 1] = W * 0.229 + gap; widths[n - 2] = 0; widths[n - 2] = W - side * 2 - widths.reduce(0, +)
+                widths[n - 1] = enter + gap; widths[n - 2] = 0; widths[n - 2] = W - side * 2 - widths.reduce(0, +)
             } else if y == 2, page == .letters {
                 let n = CGFloat(row.count - 2), free = W - side * 2 - n * unit
                 if free / 2 > unit * 1.35 { widths[0] = unit * 1.32; widths[row.count - 1] = widths[0] } else { widths[0] = free / 2; widths[row.count - 1] = free / 2 }
@@ -204,7 +214,7 @@ final class KeyboardView: UIView {
                 guard let c = it.next() else { return }
                 if y == 2, i == 1 || i == row.count - 1 { x += spare }
                 c.layer.cornerRadius = min(style.radius, (rowH - vgap) / 4)
-                c.frame = CGRect(x: x + gap / 2, y: CGFloat(y) * rowH + vgap / 2 + (y == 0 ? 0 : 0), width: w - gap, height: rowH - vgap)
+                c.frame = CGRect(x: x + gap / 2, y: CGFloat(y) * rowH + vgap / 2, width: w - gap, height: rowH - vgap)
                 c.hit = CGRect(x: i == 0 ? -10 : x, y: CGFloat(y) * rowH, width: w + (i == 0 ? x + 10 : 0) + (i == row.count - 1 ? 60 : 0), height: rowH + (y == 3 ? 30 : 0))
                 x += w; c.setNeedsLayout()
             }
@@ -330,7 +340,7 @@ final class KeyboardView: UIView {
         if case .char(let s) = c.kind {
             if let alt { delegate?.key(alt, tap: nil) } else {
                 delegate?.key(shift != .off && page == .letters ? s.uppercased() : s,
-                              tap: page == .letters ? Tap(x: Float(tapPoint.x / max(1, bounds.width)), y: Float(max(0, min(2.99, tapPoint.y / max(1, bounds.height / 4))))) : nil)
+                              tap: page == .letters ? Tap(x: Float(tapPoint.x / max(1, bounds.width)), y: Float(max(0, min(2.99, tapPoint.y / pitch)))) : nil)
             }
         } else { delegate?.press(c.kind, repeated: false) }
     }
