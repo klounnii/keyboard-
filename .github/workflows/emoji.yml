@@ -1,0 +1,10 @@
+name: Порядок эмодзи
+on: workflow_dispatch
+jobs:
+  list:
+    strategy: { fail-fast: false, matrix: { os: [macos-26, xcode-27] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift tools/emoji_order.swift | fold -w 60000
