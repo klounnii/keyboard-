@@ -19,8 +19,8 @@ enum EmojiBook {
         }
     }
     struct Section { let title: String, icon: String; var items: [Item] }
-    private static let names: [String: (String, String)] = ["people": ("Смайлики и люди", "face"), "nature": ("Животные и природа", "bear"), "food": ("Еда и напитки", "food"), "activity": ("Активность", "ball"),
-        "travel": ("Путешествия и места", "city"), "objects": ("Предметы", "bulb"), "symbols": ("Символы", "signs"), "flags": ("Флаги", "flag")]
+    private static let names: [String: (String, String)] = ["people": ("Смайлики и люди", "face"), "nature": ("Животные и природа", "dog"), "food": ("Еда и напитки", "apple"), "activity": ("Активность", "ball"),
+        "travel": ("Путешествия и места", "city"), "objects": ("Предметы", "bulb"), "symbols": ("Символы", "heart"), "flags": ("Флаги", "flag")]
     /// Какая версия эмодзи уже нарисована в этой iOS: незнакомые показались бы пустыми рамками.
     private static let version: Double = { if #available(iOS 26.4, *) { return 17 }; if #available(iOS 18.4, *) { return 16 }; if #available(iOS 17.4, *) { return 15.1 }; if #available(iOS 16.4, *) { return 15 }; return 14 }()
     static func load() -> [Section] {
@@ -107,21 +107,21 @@ final class EmojiField: UIButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     private var tint = UIColor.black, typed = ""
-    func paint(_ s: KeyStyle) { tint = s.text; backgroundColor = UIColor(white: 1, alpha: s.dark ? 0.09 : 0.33); glass.tintColor = tint.withAlphaComponent(0.55); show(typed, typing: !caret.isHidden) }
+    func paint(_ s: KeyStyle) { tint = s.text; backgroundColor = UIColor(white: 1, alpha: s.dark ? 0.115 : 0.4); glass.tintColor = tint.withAlphaComponent(0.55); show(typed, typing: !caret.isHidden) }
     func show(_ s: String, typing: Bool) { typed = s; words.text = s.isEmpty ? "Поиск эмодзи" : s; words.textColor = tint.withAlphaComponent(s.isEmpty ? 0.55 : 1); caret.isHidden = !typing; setNeedsLayout() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let H = bounds.height; layer.cornerRadius = 12; layer.cornerCurve = .continuous; glass.frame = CGRect(x: 16, y: 0, width: 24, height: H); words.frame = CGRect(x: 44, y: 0, width: max(0, bounds.width - 70), height: H)
+        super.layoutSubviews(); let H = bounds.height; layer.cornerRadius = H / 2; glass.frame = CGRect(x: 16, y: 0, width: 24, height: H); words.frame = CGRect(x: 44, y: 0, width: max(0, bounds.width - 70), height: H)
         caret.frame = CGRect(x: 44 + (typed.isEmpty ? -2 : min(words.frame.width, words.intrinsicContentSize.width) + 1), y: H / 2 - 10, width: 2, height: 20)
     }
 }
 
 /// Меню эмодзи: поиск, часто используемые, разделы, тона кожи. Настоящую клавиатуру эмодзи iOS чужим клавиатурам встроить не даёт.
 final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
-    var onPick: ((String) -> Void)?, onClose: (() -> Void)?, onDelete: ((Bool) -> Void)?, onSearch: (() -> Void)?
+    var onPick: ((String) -> Void)?, onClose: (() -> Void)?, onDelete: ((Bool) -> Void)?, onSearch: (() -> Void)?, onApple: (() -> Void)?
     private(set) var book: [EmojiBook.Section] = []
     private var tones = EmojiBook.tones, style = KeyStyle(dark: false)
     private let layout = EmojiLayout(), grid: UICollectionView, field = EmojiField(), abc = UIButton(type: .system), del = UIButton(type: .system), mark = UIView()
-    private var titles: [UILabel] = [], tabs: [UIButton] = [], section = 0, repeating: Timer?, bubble: ToneBubble?
+    private var titles: [UILabel] = [], tabs: [UIButton] = [], outer: [UIButton] = [], section = 0, repeating: Timer?, bubble: ToneBubble?
 
     override init(frame: CGRect) {
         grid = UICollectionView(frame: .zero, collectionViewLayout: layout); super.init(frame: frame)
@@ -139,6 +139,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             let b = UIButton(type: .system); b.accessibilityLabel = s.title
             b.addAction(UIAction { [weak self] _ in self?.go(i) }, for: .touchUpInside); addSubview(b); tabs.append(b)
         }
+        // Свои стикеры и мимоджи Apple чужим клавиатурам не отдаёт: эти две кнопки переключают на родную клавиатуру.
+        for (n, t) in [("sticker", "Стикеры"), ("memoji", "Мимоджи")] {
+            let b = UIButton(type: .system); b.setImage(EmojiIcons.image(n), for: .normal); b.accessibilityLabel = t; b.addAction(UIAction { [weak self] _ in self?.onApple?() }, for: .touchUpInside); addSubview(b); outer.append(b)
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { repeating?.invalidate() }
@@ -148,42 +152,45 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     }
     func paint(_ s: KeyStyle) {
         style = s; tintColor = s.text; field.paint(s)
-        titles.forEach { $0.textColor = UIColor(white: s.dark ? 0.69 : 0.61, alpha: 1) }; abc.tintColor = s.text.withAlphaComponent(0.9); del.tintColor = s.text.withAlphaComponent(s.dark ? 0.78 : 0.88)
-        mark.backgroundColor = s.dark ? UIColor(white: 1, alpha: 0.065) : UIColor(red: 0.71, green: 0.72, blue: 0.77, alpha: 1); for (b, x) in zip(tabs, book) { b.setImage(EmojiIcons.image(x.icon, dark: s.dark), for: .normal) }; highlight()
+        titles.forEach { $0.textColor = UIColor(white: s.dark ? 0.69 : 0.61, alpha: 1) }; abc.tintColor = s.text.withAlphaComponent(0.9); del.tintColor = s.text.withAlphaComponent(0.78)
+        outer.forEach { $0.tintColor = s.text }
+        mark.backgroundColor = s.dark ? UIColor(white: 1, alpha: 0.13) : UIColor(red: 0.71, green: 0.72, blue: 0.77, alpha: 1); for (b, x) in zip(tabs, book) { b.setImage(EmojiIcons.image(x.icon), for: .normal) }; highlight()
     }
-    private func highlight() { for (i, b) in tabs.enumerated() { b.tintColor = style.text.withAlphaComponent(style.dark ? (i == section ? 0.53 : 0.3) : i == section ? 1 : 0.55) }; if tabs.indices.contains(section) { mark.center = tabs[section].center } }
+    private func highlight() { for b in tabs { b.tintColor = style.text }; if tabs.indices.contains(section) { mark.center = tabs[section].center } }
 
-    /// Размеры родного меню, снятые с iOS 26 и 27. По вертикали всё отсчитано от низа клавиатуры до середины ряда.
+    /// Размеры родного меню: стоя по снимку с iPhone (390 pt), лёжа по симулятору. По вертикали всё отсчитано от низа клавиатуры до середины ряда.
     struct Shape {
         var tabs: CGFloat, last: CGFloat, pitch: CGFloat, rows: Int, head: CGFloat, find: CGFloat   // разделы, нижний ряд, шаг, рядов; заголовок над верхним рядом, поиск над заголовком
         var col: CGFloat, side: CGFloat, between: CGFloat, width: CGFloat? = nil                              // шаг колонок, поле слева, промежуток разделов; ширина, если меню уже экрана
-        var top: CGFloat = 0
+        var top: CGFloat = 0, size: CGFloat = 32, titled = true
         var first: CGFloat { last + pitch * CGFloat(rows - 1) }
         var height: CGFloat { first + head + find + 20 + top }
     }
     static func shape(width: CGFloat, compact: Bool) -> Shape {
         let top = Brain.glass(width: width, compact: compact) > 0 ? 0 : 10 as CGFloat
         if compact { return KeyStyle.latest ? Shape(tabs: 21, last: 64, pitch: 45.33, rows: 3, head: 30.5, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) : Shape(tabs: 19, last: 62.3, pitch: 45.33, rows: 3, head: 30, find: 37.5, col: 40, side: 3, between: 16, width: 626.7, top: top) }
-        if KeyStyle.latest, width >= 410 { return Shape(tabs: 24.5, last: 68.5, pitch: 40, rows: 5, head: 29, find: 36.5, col: 42, side: 7, between: 20, top: top) }
-        return Shape(tabs: 20.3, last: 59.3, pitch: 38.67, rows: 5, head: 31, find: 38, col: 46, side: 3, between: 14, top: top)
+        // Разделы у Apple на 2,7 pt ниже, но там кружок выбранного срезал бы край нашего окна.
+        return Shape(tabs: 15, last: 71, pitch: 52, rows: 4, head: 13, find: 35, col: 52, side: 7.2, between: 14, top: top, size: 36, titled: false)
     }
     var compact = false { didSet { setNeedsLayout() } }
     override func layoutSubviews() {
         super.layoutSubviews(); let all = bounds.width, H = bounds.height; guard all > 0 else { return }
-        let g = EmojiPanel.shape(width: all, compact: compact), W = min(all, g.width ?? all), X = (all - W) / 2, wide = g.width != nil, more = W - 402
+        let g = EmojiPanel.shape(width: all, compact: compact), W = min(all, g.width ?? all), X = (all - W) / 2, wide = g.width != nil, k = W / 390
+        if size != g.size { size = g.size; grid.reloadData() }; titles.forEach { $0.isHidden = !g.titled }
         let one = H - g.first, title = one - g.head
         field.frame = CGRect(x: X + 9, y: title - g.find - 20, width: W - 18, height: 40)
         grid.frame = CGRect(x: X, y: title - 13, width: W, height: g.first - g.last + g.pitch / 2 + g.head + 13)
         layout.rows = g.rows; layout.cell = CGSize(width: g.col, height: g.pitch); layout.top = g.head + 13 - g.pitch / 2; layout.side = g.side; layout.between = g.between; layout.invalidateLayout()
-        let y = H - g.tabs, start = wide ? 101.5 : 68 + more * 0.263, step = wide ? 44.3 : 33.25 + more * 0.0566
-        abc.bounds = CGRect(x: 0, y: 0, width: 52, height: 40); abc.center = CGPoint(x: X + (wide ? 36.5 : 27.5 + more * 0.092), y: y)
-        del.bounds = CGRect(x: 0, y: 0, width: 48, height: 40); del.center = CGPoint(x: X + (wide ? 592.7 : W - 25 - more * 0.092), y: y)
-        for (i, b) in tabs.enumerated() { b.bounds = CGRect(x: 0, y: 0, width: step, height: 40); b.center = CGPoint(x: X + start + step * CGFloat(i), y: y) }
+        let y = H - g.tabs, start = wide ? 101.5 : 63.2 * k, step = wide ? 35.4 : 26.35 * k
+        abc.bounds = CGRect(x: 0, y: 0, width: 52, height: 40); abc.center = CGPoint(x: X + (wide ? 36.5 : 26.2 * k), y: y)
+        del.bounds = CGRect(x: 0, y: 0, width: 48, height: 40); del.center = CGPoint(x: X + (wide ? 592.7 : W - 23.7 * k), y: y)
+        for (i, b) in ([outer[0]] + tabs + [outer[1]]).enumerated() { b.bounds = CGRect(x: 0, y: 0, width: step, height: 40); b.center = CGPoint(x: X + start + step * CGFloat(i), y: y) }
         mark.bounds = CGRect(x: 0, y: 0, width: 30, height: 30); mark.layer.cornerRadius = 15; highlight()
         titles.forEach { $0.sizeToFit() }; grid.layoutIfNeeded(); headings()
     }
-    private let size: CGFloat = 32
+    private var size: CGFloat = 32
     var fieldFrame: CGRect { field.frame }
+    var tabFrames: [CGRect] { ([outer[0]] + tabs + [outer[1]]).map { CGRect(x: $0.center.x - $0.bounds.width / 2, y: $0.center.y - $0.bounds.height / 2, width: $0.bounds.width, height: $0.bounds.height) } }
     func cellFrame(_ item: Int, _ section: Int) -> CGRect { (layout.layoutAttributesForItem(at: IndexPath(item: item, section: section))?.frame ?? .zero).offsetBy(dx: grid.frame.minX - grid.contentOffset.x, dy: grid.frame.minY) }
     /// Название раздела едет вместе с ним и держится у левого края, пока раздел виден.
     private func headings() {

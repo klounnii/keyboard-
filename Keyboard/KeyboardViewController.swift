@@ -23,12 +23,12 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.closePanel(); brain.reload(); traits(); field(); brain.contextChanged(external: true); resize()
     }
     override func viewDidAppear(_ a: Bool) {
-        super.viewDidAppear(a); resize(); traits(); brain.contextChanged(external: true)
+        super.viewDidAppear(a); resize(); traits(); brain.contextChanged(external: true); brain.watchClipboard(true)
         // Система придерживает касания у краёв экрана, из-за этого «й», «ф» и «х» срабатывали с задержкой.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
     }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right, .bottom] }
-    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.watchClipboard(false); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
     private func content(_ w: CGFloat) -> CGFloat {

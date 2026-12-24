@@ -90,16 +90,50 @@ final class KeyboardTests: XCTestCase {
         brain.press(.backspace, repeated: false); XCTAssertNil(brain.search); XCTAssertNotNil(brain.panel)
         brain.closePanel(); XCTAssertEqual(brain.extra, 0); XCTAssertFalse(brain.strip.isHidden); type("да"); XCTAssertEqual(field.before, "❤️да")
     }
-    /// Меню эмодзи против рамок родного на экране 402 pt (iOS 26) и 440 pt (iOS 27): ряды, колонки и разделы на тех же местах.
+    /// Меню эмодзи против снимка родного на iPhone 390 × 844: поле, ряды, колонки и значки на тех же местах.
     func testEmojiMenuMatchesApple() throws {
-        guard KeyStyle.modern else { return }; for big in KeyStyle.latest ? [false, true] : [false] {
-        let W: CGFloat = big ? 440 : 402, low: CGFloat = big ? 881 : 799   // низ нашего вида на экране
-        brain.frame = CGRect(x: 0, y: 0, width: W, height: Brain.height(width: W, compact: false)); brain.compact = false; brain.press(.emoji, repeated: false)
+        guard KeyStyle.modern else { return }; let low: CGFloat = 769   // низ нашего вида на экране, дальше системная панель
+        brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.height(width: 390, compact: false)); brain.compact = false; brain.press(.emoji, repeated: false)
         brain.frame.size.height += brain.extra; brain.layoutIfNeeded(); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.layoutIfNeeded(); let y0 = low - brain.bounds.height
-        let first = e.convert(e.cellFrame(0, 0), to: brain).offsetBy(dx: 0, dy: y0), second = e.convert(e.cellFrame(6, 0), to: brain).offsetBy(dx: 0, dy: y0), smile = e.convert(e.cellFrame(0, 1), to: brain)
-        XCTAssertEqual(first.midX, big ? 28 : 26, accuracy: 0.6); XCTAssertEqual(first.midY, big ? 652 : 585, accuracy: 0.8)
-        XCTAssertEqual(second.midX, big ? 70 : 72, accuracy: 0.6); XCTAssertEqual(second.midY, big ? 692 : 623.7, accuracy: 0.8); XCTAssertEqual(smile.midX, big ? 300 : 316, accuracy: 0.6)
-        let f = e.fieldFrame; XCTAssertEqual(f.minY + y0, big ? 567 : 496, accuracy: 1); XCTAssertEqual(f.size, CGSize(width: W - 18, height: 40)); brain.closePanel(); brain.compact = nil }
+        for (i, x, y) in [(0, 33.2, 542), (3, 33.2, 698), (4, 85.2, 542), (24, 345.2, 542)] as [(Int, CGFloat, CGFloat)] { let c = e.cellFrame(i, 0); XCTAssertEqual(c.midX, x, accuracy: 0.6); XCTAssertEqual(c.midY + y0, y, accuracy: 0.8) }
+        XCTAssertEqual(e.fieldFrame.minY + y0, 474, accuracy: 0.8); XCTAssertEqual(e.fieldFrame.size, CGSize(width: 372, height: 40))
+        let icons = e.tabFrames; XCTAssertEqual(icons.count, 11); for (r, x) in zip(icons, [63.2, 89.7, 116, 142.3, 168.7, 194.8, 221.3, 247.5, 273.8, 300.7, 326.7] as [CGFloat]) { XCTAssertEqual(r.midX, x, accuracy: 0.8); XCTAssertEqual(r.midY + y0, 754, accuracy: 0.5) }
+        for n in ["sticker", "memoji"] + e.book.map(\.icon) { XCTAssertNotNil(EmojiIcons.paths[n], n) }
+        var apple = 0; brain.onSystemKeyboards = { apple += 1 }; e.onApple?(); XCTAssertEqual(apple, 1)
+    }
+
+    // MARK: скопированное
+    private func copied(_ s: String?, count: Int, delay: Double = 0) -> () -> Int {
+        Clip.reset(); var reads = 0; brain.clip.source = .init(count: { count }, has: { s != nil }, read: { reads += 1; if delay > 0 { Thread.sleep(forTimeInterval: delay) }; return s }); return { reads }
+    }
+    private func wait(_ ok: @escaping () -> Bool) { let end = Date().addingTimeInterval(3); while !ok(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } }
+    func testCopiedTextIsOfferedAndPasted() {
+        defer { Clip.reset(); brain.watchClipboard(false) }
+        let reads = copied("пойдём  в кинo?\nв 7", count: 5); brain.watchClipboard(true); wait { self.brain.strip.clip != nil }
+        XCTAssertEqual(brain.strip.clip, .init(text: nil, wide: true, denied: false)); XCTAssertEqual(reads(), 0, "без касания не читаем: iOS покажет вопрос")
+        type("ну "); brain.flush(); XCTAssertEqual(brain.strip.clip?.wide, false); brain.strip.onTap?(.clip); wait { self.field.before.count > 3 }
+        XCTAssertEqual(field.before, "ну пойдём  в кинo?\nв 7"); brain.flush(); XCTAssertNil(brain.strip.clip); XCTAssertEqual(reads(), 1)
+        brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertNil(brain.clip.offer, "второй раз то же самое не предлагаем")
+    }
+    func testPastedWordIsNotCorrected() {
+        defer { Clip.reset(); brain.watchClipboard(false) }
+        _ = copied("прмвет", count: 9); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; brain.strip.onTap?(.clip); wait { !self.field.before.isEmpty }
+        type(" какдела "); XCTAssertEqual(field.before, "прмвет как дела ")
+    }
+    /// Вставку разрешили насовсем: в кнопке сразу виден текст. Спросили — снова только «Вставить».
+    func testCopiedTextIsShownWhenAllowed() {
+        defer { Clip.reset(); brain.watchClipboard(false) }
+        _ = copied("раз", count: 1); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; brain.strip.onTap?(.clip); wait { self.field.before == "раз" }; XCTAssertTrue(brain.clip.free)
+        brain.clip.source = .init(count: { 2 }, has: { true }, read: { "два" }); brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertEqual(brain.clip.offer?.text, "два"); brain.strip.onTap?(.clip); XCTAssertEqual(field.before, "раздва")
+        brain.clip.source = .init(count: { 3 }, has: { true }, read: { Thread.sleep(forTimeInterval: 0.5); return nil }); brain.clip.check(); wait { self.brain.clip.offer != nil }; XCTAssertFalse(brain.clip.free)
+        brain.strip.onTap?(.clip); wait { self.brain.strip.clip?.denied == true }; XCTAssertEqual(brain.strip.clip?.denied, true); XCTAssertEqual(field.before, "раздва"); type("а"); brain.flush(); XCTAssertNil(brain.strip.clip)
+    }
+    func testCopiedTextExpiresAndCanBeOff() {
+        defer { Clip.reset(); brain.watchClipboard(false) }
+        _ = copied("раз", count: 1); brain.watchClipboard(true); wait { self.brain.clip.offer != nil }; XCTAssertNotNil(brain.clip.offer)
+        brain.clip.now = { Date().timeIntervalSince1970 + 200 }; brain.clip.check(); wait { self.brain.clip.offer == nil }; XCTAssertNil(brain.clip.offer)
+        _ = copied("раз", count: 2); brain.watchClipboard(false); brain.settings.clipboard = false; brain.watchClipboard(true); RunLoop.main.run(until: Date().addingTimeInterval(0.2)); XCTAssertNil(brain.clip.offer)
+        brain.settings.clipboard = true; _ = copied(nil, count: 3); brain.watchClipboard(true); RunLoop.main.run(until: Date().addingTimeInterval(0.2)); XCTAssertNil(brain.clip.offer)
     }
     func testEmojiOpensFast() {
         var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }

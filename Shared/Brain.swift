@@ -40,15 +40,36 @@ final class Brain: UIView, KeyboardViewDelegate {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     /// Полоска подсказок. У родной клавиатуры iOS 26 от верха панели до клавиш 52 pt, но над чужой клавиатурой система
     /// сама рисует ещё 17 pt стекла, куда рисовать нельзя. Поэтому своя полоска ниже на эти 17 pt. Лёжа стекла сверху нет.
-    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 45.5 : 27.5) : 29.5 }
-    /// Сколько стекла система рисует над нашим видом сама. На больших iPhone с iOS 27 его нет.
-    static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 700 || (KeyStyle.latest && width >= 410) ? 0 : 17 }
+    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 45.5 : 27.5) : width >= 410 ? 46.5 : 29.5 }
+    /// Сколько стекла система рисует над нашим видом сама. На больших iPhone его нет.
+    static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 410 ? 0 : 17 }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
+    // MARK: скопированное
+    let clip = Clip(); private var clipWide = true, clipDenied = false, watch: Timer?
+    /// Пока клавиатура на экране, следим, не скопировали ли что-нибудь.
+    func watchClipboard(_ on: Bool) {
+        watch?.invalidate(); watch = nil; guard on, hasNetwork, settings.clipboard else { return }
+        clipWide = true; clip.check(); watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.clip.check() }
+    }
+    private func showClip() {
+        strip.clip = clipDenied ? .init(text: "Разреши вставку: Настройки → Клава", wide: true, denied: true) : settings.clipboard && draft == nil ? clip.offer.map { .init(text: $0.text, wide: clipWide, denied: false) } : nil
+    }
+    private func pasteClip() {
+        if !taps.isEmpty { closeWord() }; clip.take { [weak self] s in
+            guard let self else { return }; guard let s else { self.clipDenied = true; self.refresh(); return }
+            self.input?.insert(s); self.pasted = String(s.suffix(60)); self.taps = []; self.last = nil; self.autoSpace = false; self.updateShift(); self.refresh()
+        }
+    }
+    /// Вставленное не исправляем: там может быть ссылка, логин или чужие слова.
+    private var pasted = ""
+    private func isPasted(_ b: String) -> Bool { !pasted.isEmpty && b.hasSuffix(pasted) }
+    private func typing() { clipDenied = false; if clip.offer != nil { clipWide = false } }
+
     var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
+        clip.onChange = { [weak self] in self?.clipWide = true; self?.refresh() }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
         if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
         keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
@@ -78,7 +99,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     var onResize: (() -> Void)?
     private func openEmoji() {
         let e = EmojiPanel(); e.onPick = { [weak self] s in self?.click(); self?.closeWord(); self?.type(s) }; e.onClose = { [weak self] in self?.closePanel(); self?.updateShift(); self?.refresh() }
-        e.onDelete = { [weak self] r in if !r { self?.touchDown(.backspace) }; self?.press(.backspace, repeated: r) }; e.onSearch = { [weak self, weak e] in if let e { self?.startSearch(e.book) } }
+        e.onDelete = { [weak self] r in if !r { self?.touchDown(.backspace) }; self?.press(.backspace, repeated: r) }; e.onApple = { [weak self] in self?.onSystemKeyboards?() }; e.onSearch = { [weak self, weak e] in if let e { self?.startSearch(e.book) } }
         open(e); e.paint(keys.style)
     }
     private func startSearch(_ b: [EmojiBook.Section]) {
@@ -112,7 +133,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var smart: Bool { !raw && corrector != nil && !settings.paused }
 
     /// Текст поменялся снаружи или курсор передвинули.
-    func contextChanged(external: Bool) { checkField(); if external, draft == nil { taps = []; keepLower = false; autoSpace = false; if let l = last, input?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
+    func contextChanged(external: Bool) { checkField(); if external, watch != nil { clip.check() }; if external, draft == nil { taps = []; keepLower = false; autoSpace = false; if let l = last, input?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
 
     // MARK: клавиши
     func touchDown(_ k: KeyKind) {
@@ -132,7 +153,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     func key(_ s: String, tap: Tap?) {
         if let q = search { q.set(q.query + s); if keys.shift == .on { keys.shift = .off }; return }
-        checkField(); guard let t = input, let c = s.first else { return }
+        typing(); checkField(); guard let t = input, let c = s.first else { return }
         if ".,!?;:".contains(c) {
             if autoSpace, t.before.hasSuffix(" ") { t.deleteBackward() } else { closeWord(sep: s) ; }
             autoSpace = false; type(s, keepUndo: true)
@@ -151,7 +172,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Слово закончено: исправляем, учимся, запоминаем для отмены.
     @discardableResult private func closeWord(sep: String = "") -> Bool {
         defer { taps = []; keepLower = false }
-        guard let t = input, smart, let c = corrector else { return false }
+        guard let t = input, smart, let c = corrector, !isPasted(t.before) else { return false }
         let before = t.before, touches = taps.contains { $0.x > 1 } ? nil : taps
         guard let e = c.commit(before, taps: touches, keepLower: keepLower) else { last = nil; learn(before); return false }
         for _ in 0..<e.delete { t.deleteBackward() }
@@ -185,7 +206,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             }
             return
         }
-        if search == nil, draftTakes(k) { return }
+        typing(); if search == nil, draftTakes(k) { return }
         switch k {
         case .space:
             let now = Date().timeIntervalSince1970, b = t.before
@@ -261,11 +282,11 @@ final class Brain: UIView, KeyboardViewDelegate {
         guard let t = input else { return }
         foresee(t.before)
         if strip.translating { scheduleTranslation(); return }
-        suggestions = raw || corrector == nil ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
+        suggestions = raw || corrector == nil || isPasted(t.before) ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
-        strip.invites = settings.translator && t.before.isEmpty && t.after.isEmpty && undoWord == nil
+        showClip(); strip.invites = settings.translator && t.before.isEmpty && t.after.isEmpty && undoWord == nil
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {
@@ -284,6 +305,7 @@ final class Brain: UIView, KeyboardViewDelegate {
                 t.insert(" ")
             }
             autoSpace = true; updateShift(); refresh()
+        case .clip: pasteClip()
         case .translate: closeWord(); openTranslator()
         case .closeTranslate: closeTranslator()
         case .language(let c):

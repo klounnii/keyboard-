@@ -32,6 +32,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var theme = Theme.system, eco = false, popups = true, globeKey = false
     // переводчик
     public var translator = true, translateTo = "en", googleKey = ""
+    /// Кнопка «Вставить» над клавишами, когда что-то скопировано.
+    public var clipboard = true
     public var modified = 0.0
     /// Версия настроек: со второй клавиатура по умолчанию пишет с маленькой буквы.
     public var version = 2

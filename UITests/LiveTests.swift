@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Весь путь пользователя: включить клавиатуру в Настройках, выбрать глобусом, печатать по одной букве.
 final class LiveTests: XCTestCase {
@@ -57,6 +58,16 @@ final class LiveTests: XCTestCase {
     }
 
     private func skipIntro() { if let c = find(app, ["Продолжить", "Continue"], [.button], wait: 3) { press(c); sleep(2) } }
+
+    /// Скопировали в другом приложении — над клавишами появилась вставка. iOS при первом чтении спрашивает разрешение.
+    private func paste() {
+        UIPasteboard.general.string = "из буфера"
+        guard let b = find(app, ["Вставить скопированное"], [.button], wait: 6) else { shot("нет-вставки"); return XCTFail("скопированное не предложено") }
+        shot("clip"); press(b); sleep(2); shot("clip-ask")
+        for a in [app, home] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 1) { print("LIVE iOS спросила о вставке"); press(ok); sleep(2); break } }
+        let end = Date().addingTimeInterval(8); while !text.contains("из буфера"), Date() < end { usleep(300_000) }
+        shot("clip-done"); print("LIVE вставка:", text); XCTAssertTrue(text.hasSuffix("из буфера"), "не вставилось: \(text)"); type(" ")
+    }
 
     /// Переводчик в самом расширении: настоящая сеть и настоящий Google.
     private func translate() {
@@ -153,6 +164,7 @@ final class LiveTests: XCTestCase {
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
         type("что то случилось "); expect("привет, как дела что-то случилось "); shot("hyphen")
+        paste()
         translate()
         gaps()
         press(key("Эмодзи")); sleep(2); shot("our-emoji-1")

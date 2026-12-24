@@ -129,6 +129,7 @@ struct MoreSettings: View {
                     Row("Буква над клавишей", "", $m.settings.popups); Row("Клавиша языка", "Без неё РУ и EN переключаются свайпом по пробелу", $m.settings.globeKey); Row("Эконом-режим", "Без анимации и обучения", $m.settings.eco); Row("Пауза", "Просто клавиатура, без исправлений", $m.settings.paused)
                 }
                 Section {
+                    Row("Вставка скопированного", "Появляется над клавишами на 3 минуты. Чтобы iOS не спрашивала разрешение каждый раз: Настройки → Клава → Вставка из других приложений → Разрешить", $m.settings.clipboard)
                     Row("Переводчик Google", "Кнопка слева над клавишами", $m.settings.translator)
                     Picker("Переводить на", selection: $m.settings.translateTo) { ForEach(Translator.languages.filter { $0.code != "ru" }, id: \.code) { Text($0.name).tag($0.code) } }
                     SecureField("Свой ключ Google Cloud (не обязательно)", text: $m.settings.googleKey).textInputAutocapitalization(.never).autocorrectionDisabled()
