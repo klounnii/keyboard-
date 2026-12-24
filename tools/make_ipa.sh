@@ -1,0 +1,15 @@
+#!/bin/bash
+# Собирает Klava.ipa без сертификата. Права записываются в подпись-заглушку, чтобы AltStore/Sideloadly перенесли общую папку (App Group).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+xcodebuild build -project Klava.xcodeproj -scheme Klava -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build/xcode.log 2>&1 || { grep -E "error:" build/xcode.log | sort -u; tail -5 build/xcode.log; exit 1; }
+rm -rf build/Payload build/Klava.ipa; mkdir build/Payload
+cp -R build/dd/Build/Products/Release-iphoneos/Klava.app build/Payload/
+A=build/Payload/Klava.app
+codesign -f -s - --entitlements Keyboard/Keyboard.entitlements "$A/PlugIns/KlavaKeyboard.appex"
+codesign -f -s - --entitlements App/Klava.entitlements "$A"
+codesign -d --entitlements - "$A/PlugIns/KlavaKeyboard.appex" 2>&1 | grep -q group.com.klava.keys
+test -f "$A/PlugIns/KlavaKeyboard.appex/ru.klx"
+(cd build && zip -qry Klava.ipa Payload)
+ls -la build/Klava.ipa

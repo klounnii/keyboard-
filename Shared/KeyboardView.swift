@@ -1,0 +1,289 @@
+import UIKit
+import KlavaCore
+
+enum KeyKind: Equatable { case char(String), shift, backspace, page(KeyboardView.Page), globe, emoji, space, enter }
+
+/// Цвета и размеры родной клавиатуры iOS.
+struct KeyStyle {
+    var dark: Bool
+    static let modern: Bool = { if #available(iOS 26, *) { return true }; return false }()
+    var key: UIColor { dark ? UIColor(white: 1, alpha: KeyStyle.modern ? 0.2 : 0.3) : .white }
+    var special: UIColor { KeyStyle.modern ? key : dark ? UIColor(white: 1, alpha: 0.13) : UIColor(red: 0.671, green: 0.694, blue: 0.729, alpha: 1) }
+    var pressed: UIColor { dark ? UIColor(white: 1, alpha: 0.42) : KeyStyle.modern ? UIColor(white: 0.82, alpha: 1) : .white }
+    var specialPressed: UIColor { dark ? UIColor(white: 1, alpha: 0.42) : KeyStyle.modern ? UIColor(white: 0.82, alpha: 1) : .white }
+    var popup: UIColor { dark ? UIColor(white: 0.42, alpha: 1) : .white }
+    var text: UIColor { dark ? .white : .black }
+    var shadow: UIColor { dark ? UIColor(white: 0, alpha: 0.35) : KeyStyle.modern ? UIColor(white: 0, alpha: 0.12) : UIColor(red: 0.537, green: 0.541, blue: 0.553, alpha: 1) }
+    var radius: CGFloat { KeyStyle.modern ? 8.5 : 5 }
+}
+
+final class KeyCap: UIView {
+    let kind: KeyKind; let label = UILabel(), icon = UIImageView()
+    var hit = CGRect.zero
+    init(_ k: KeyKind) {
+        kind = k; super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        layer.shadowOffset = CGSize(width: 0, height: 1); layer.shadowRadius = 0; layer.shadowOpacity = 1
+        label.textAlignment = .center; label.adjustsFontSizeToFitWidth = true; label.minimumScaleFactor = 0.6; label.baselineAdjustment = .alignCenters
+        icon.contentMode = .center
+        addSubview(label); addSubview(icon)
+        isAccessibilityElement = true; accessibilityTraits = .keyboardKey
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = bounds.insetBy(dx: 2, dy: 0); icon.frame = bounds
+        if case .char(let c) = kind, c.lowercased() == c, c.first?.isLetter == true, label.text == c { label.frame.origin.y -= 1.5 }
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+    }
+}
+
+/// Всплывающая буква над клавишей, форма как у системной.
+final class PopupView: UIView {
+    private let shape = CAShapeLayer(); private var labels: [UILabel] = []; private let mark = UIView()
+    private(set) var options: [String] = [], selected = 0
+    private var cellFrames: [CGRect] = []
+    override init(frame: CGRect) {
+        super.init(frame: frame); isUserInteractionEnabled = false; layer.addSublayer(shape); addSubview(mark)
+        mark.backgroundColor = .systemBlue; mark.layer.cornerRadius = 6
+        shape.shadowColor = UIColor.black.cgColor; shape.shadowOpacity = 0.28; shape.shadowRadius = 4; shape.shadowOffset = CGSize(width: 0, height: 1)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ opts: [String], over key: CGRect, in bounds: CGRect, style: KeyStyle) {
+        options = opts; labels.forEach { $0.removeFromSuperview() }; labels = []; cellFrames = []
+        let many = opts.count > 1, cell = max(key.width + (many ? 4 : 0), many ? 36 : 0), pad: CGFloat = many ? 8 : 13
+        let headH = min(key.height + 11, key.minY - 1), width = many ? cell * CGFloat(opts.count) + pad * 2 : key.width + pad * 2
+        let leftward = key.midX > bounds.midX
+        var x = many ? (leftward ? key.maxX - width + pad : key.minX - pad) : key.midX - width / 2
+        x = min(max(1, x), bounds.width - width - 1)
+        let head = CGRect(x: x, y: max(1, key.minY - headH - 9), width: width, height: headH)
+        let r: CGFloat = 10, kr = style.radius, p = UIBezierPath()
+        let l = max(key.minX, head.minX), rr = min(key.maxX, head.maxX), neck = key.minY + 3
+        p.move(to: CGPoint(x: head.minX + r, y: head.minY))
+        p.addLine(to: CGPoint(x: head.maxX - r, y: head.minY))
+        p.addArc(withCenter: CGPoint(x: head.maxX - r, y: head.minY + r), radius: r, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        p.addLine(to: CGPoint(x: head.maxX, y: head.maxY - r))
+        p.addCurve(to: CGPoint(x: rr, y: neck + 6), controlPoint1: CGPoint(x: head.maxX, y: head.maxY + 2), controlPoint2: CGPoint(x: rr, y: head.maxY))
+        p.addLine(to: CGPoint(x: rr, y: key.maxY - kr))
+        p.addArc(withCenter: CGPoint(x: rr - kr, y: key.maxY - kr), radius: kr, startAngle: 0, endAngle: .pi / 2, clockwise: true)
+        p.addLine(to: CGPoint(x: l + kr, y: key.maxY))
+        p.addArc(withCenter: CGPoint(x: l + kr, y: key.maxY - kr), radius: kr, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        p.addLine(to: CGPoint(x: l, y: neck + 6))
+        p.addCurve(to: CGPoint(x: head.minX, y: head.maxY - r), controlPoint1: CGPoint(x: l, y: head.maxY), controlPoint2: CGPoint(x: head.minX, y: head.maxY + 2))
+        p.addLine(to: CGPoint(x: head.minX, y: head.minY + r))
+        p.addArc(withCenter: CGPoint(x: head.minX + r, y: head.minY + r), radius: r, startAngle: .pi, endAngle: -.pi / 2, clockwise: true)
+        p.close()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        shape.path = p.cgPath; shape.shadowPath = p.cgPath; shape.fillColor = style.popup.cgColor
+        CATransaction.commit()
+        for (i, o) in opts.enumerated() {
+            let f = many ? CGRect(x: head.minX + pad + cell * CGFloat(i), y: head.minY + 4, width: cell, height: head.height - 8) : head
+            let t = UILabel(frame: f); t.text = o; t.textAlignment = .center; t.textColor = style.text
+            t.font = .systemFont(ofSize: many ? 24 : min(36, head.height * 0.68), weight: many ? .regular : .light); t.adjustsFontSizeToFitWidth = true
+            addSubview(t); labels.append(t); cellFrames.append(f)
+        }
+        mark.isHidden = !many
+        if many { select(cellFrames.enumerated().min { abs($0.element.midX - key.midX) < abs($1.element.midX - key.midX) }!.offset, style) }
+        isHidden = false
+    }
+    func track(_ x: CGFloat, _ style: KeyStyle) { if options.count > 1, let i = cellFrames.enumerated().min(by: { abs($0.element.midX - x) < abs($1.element.midX - x) })?.offset { select(i, style) } }
+    private func select(_ i: Int, _ style: KeyStyle) { selected = i; mark.frame = cellFrames[i]; for (k, l) in labels.enumerated() { l.textColor = k == i ? .white : style.text } }
+    var value: String? { options.indices.contains(selected) ? options[selected] : nil }
+}
+
+protocol KeyboardViewDelegate: AnyObject {
+    func key(_ s: String, tap: Tap?)
+    func press(_ k: KeyKind, repeated: Bool)
+    func doubleShift()
+    func touchDown(_ k: KeyKind)
+    func moveCursor(_ n: Int)
+    func longPress(_ k: KeyKind)
+}
+
+/// Область клавиш. Высота и сетка как у родной клавиатуры iPhone.
+final class KeyboardView: UIView {
+    enum Page: Equatable { case letters, numbers, symbols }
+    enum Shift { case off, on, locked }
+    weak var delegate: KeyboardViewDelegate?
+    var lang = Lang.ru { didSet { if lang != oldValue { rebuild() } } }
+    var page = Page.letters { didSet { if page != oldValue { rebuild() } } }
+    var shift = Shift.off { didSet { if shift != oldValue { refresh() } } }
+    var style = KeyStyle(dark: false) { didSet { if style.dark != oldValue.dark { refresh() } } }
+    var enterTitle = "ввод" { didSet { if enterTitle != oldValue { refresh() } } }
+    var enterBlue = false { didSet { if enterBlue != oldValue { refresh() } } }
+    var showsPopups = true
+    private(set) var caps: [KeyCap] = []
+    private let popup = PopupView()
+    private var active: UITouch?, current: KeyCap?, startX: CGFloat = 0, cursorX: CGFloat = 0
+    private var timer: Timer?, holdTimer: Timer?, trackpad = false, consumed = false, repeats = 0
+    private var lastShift: TimeInterval = 0
+
+    static func height(width: CGFloat, compact: Bool) -> CGFloat { compact ? 162 : width >= 700 ? 260 : width >= 410 ? 226 : 216 }
+
+    override init(frame: CGRect) { super.init(frame: frame); isMultipleTouchEnabled = true; clipsToBounds = false; rebuild() }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: раскладка
+    private static let numbers = [Array("1234567890"), Array("-/:;()₽&@\""), Array(".,?!'")], symbols = [Array("[]{}#%^*+="), Array("_\\|~<>$€£•"), Array(".,?!'")]
+    private func rows() -> [[KeyKind]] {
+        func ch(_ a: [Character]) -> [KeyKind] { a.map { .char(String($0)) } }
+        var r: [[KeyKind]]
+        switch page {
+        case .letters: let k = Keys.rows(lang); r = [ch(k[0]), ch(k[1]), [.shift] + ch(k[2]) + [.backspace]]
+        case .numbers: r = [ch(Self.numbers[0]), ch(Self.numbers[1]), [.page(.symbols)] + ch(Self.numbers[2]) + [.backspace]]
+        case .symbols: r = [ch(Self.symbols[0]), ch(Self.symbols[1]), [.page(.numbers)] + ch(Self.symbols[2]) + [.backspace]]
+        }
+        r.append([.page(page == .letters ? .numbers : .letters), .emoji, .globe, .space, .enter])
+        return r
+    }
+    private func rebuild() {
+        cancel(); caps.forEach { $0.removeFromSuperview() }
+        caps = rows().flatMap { $0 }.map(KeyCap.init); caps.forEach(addSubview)
+        addSubview(popup); popup.isHidden = true
+        refresh(); setNeedsLayout()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let W = bounds.width, H = bounds.height; guard W > 0, H > 0 else { return }
+        popup.frame = bounds
+        let compact = H < 180, gap: CGFloat = lang == .ru && page == .letters && W < 700 ? 5 : 6, rowH = H / 4, vgap: CGFloat = compact ? 7 : KeyStyle.modern ? 10 : 11
+        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = 3 - gap / 2, unit = (W - side * 2) / cols
+        var it = caps.makeIterator()
+        for (y, row) in rows().enumerated() {
+            var x = side
+            var widths = [CGFloat](repeating: unit, count: row.count)
+            if y == 3 {
+                let small = max(unit * 1.12, W * 0.112); let enter = W * 0.24
+                widths = [small * 1.12, small, small, 0, enter]; widths[3] = W - side * 2 - widths.reduce(0, +)
+            } else if y == 2, page == .letters {
+                let n = CGFloat(row.count - 2), free = W - side * 2 - n * unit
+                if free / 2 > unit * 1.35 { widths[0] = unit * 1.32; widths[row.count - 1] = widths[0] } else { widths[0] = free / 2; widths[row.count - 1] = free / 2 }
+            } else if y == 2 {
+                widths = [unit * 1.32] + [CGFloat](repeating: unit * 1.4, count: 5) + [unit * 1.32]
+            } else { x += (W - side * 2 - unit * CGFloat(row.count)) / 2 }
+            let spare = y == 2 ? (W - side * 2 - widths.reduce(0, +)) / 2 : 0
+            for (i, w) in widths.enumerated() {
+                guard let c = it.next() else { return }
+                if y == 2, i == 1 || i == row.count - 1 { x += spare }
+                c.layer.cornerRadius = min(style.radius, (rowH - vgap) / 4)
+                c.frame = CGRect(x: x + gap / 2, y: CGFloat(y) * rowH + vgap / 2 + (y == 0 ? 0 : 0), width: w - gap, height: rowH - vgap)
+                c.hit = CGRect(x: i == 0 ? -10 : x, y: CGFloat(y) * rowH, width: w + (i == 0 ? x + 10 : 0) + (i == row.count - 1 ? 60 : 0), height: rowH + (y == 3 ? 30 : 0))
+                x += w; c.setNeedsLayout()
+            }
+        }
+    }
+    func refresh() {
+        let upper = shift != .off && page == .letters
+        for c in caps {
+            c.layer.shadowColor = style.shadow.cgColor; c.label.textColor = style.text; c.icon.tintColor = style.text; c.label.text = nil; c.icon.image = nil
+            var letter = false
+            func symbol(_ n: String, _ s: CGFloat = 20, _ w: UIImage.SymbolWeight = .regular) { c.icon.image = UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: s, weight: w)) }
+            switch c.kind {
+            case .char(let s): letter = true
+                c.label.text = upper ? s.uppercased() : s
+                c.label.font = .systemFont(ofSize: page == .letters && !upper ? 25 : 22.5, weight: page == .letters && !upper ? .light : .regular); c.accessibilityLabel = s
+                if page == .letters, !upper { c.label.font = .systemFont(ofSize: 25, weight: .regular).withSize(lang == .ru ? 24 : 25) }
+            case .shift: symbol(shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", 19); c.accessibilityLabel = "Shift"
+            case .backspace: symbol("delete.left", 19); c.accessibilityLabel = "Удалить"
+            case .globe: symbol("globe", 19); c.accessibilityLabel = "Язык"
+            case .emoji: symbol("face.smiling", 20); c.accessibilityLabel = "Эмодзи"
+            case .page(let p): c.label.text = p == .numbers ? "123" : p == .symbols ? "#+=" : lang == .ru ? "АБВ" : "ABC"; c.label.font = .systemFont(ofSize: 16); c.accessibilityLabel = c.label.text
+            case .space: letter = true; c.label.text = lang == .ru ? "пробел" : "space"; c.label.font = .systemFont(ofSize: 16); c.accessibilityLabel = "Пробел"
+            case .enter: c.label.text = enterTitle; c.label.font = .systemFont(ofSize: 16); c.accessibilityLabel = enterTitle
+                if KeyStyle.modern, enterTitle == "ввод" || enterTitle == "return" { c.label.text = nil; symbol("return", 18) }
+            }
+            var bg = letter ? style.key : style.special
+            if c.kind == .enter, enterBlue { bg = .systemBlue; c.label.textColor = .white; c.icon.tintColor = .white }
+            if c.kind == .shift, shift != .off { bg = style.dark ? UIColor(white: 1, alpha: 0.85) : .white; c.icon.tintColor = .black }
+            c.backgroundColor = bg; c.setNeedsLayout()
+        }
+    }
+    private func highlight(_ c: KeyCap?, _ on: Bool) {
+        guard let c else { return }
+        if !on { popup.isHidden = true; UIView.performWithoutAnimation { self.refresh() }; return }
+        if case .char(let s) = c.kind, showsPopups, UIDevice.current.userInterfaceIdiom == .phone { popup.show([shift != .off && page == .letters ? s.uppercased() : s], over: c.frame, in: bounds, style: style); bringSubviewToFront(popup) }
+        else { if case .char = c.kind { c.backgroundColor = style.dark ? style.pressed : UIColor(white: 0.8, alpha: 1) } else { c.backgroundColor = c.kind == .space ? (style.dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 0.75, alpha: 1)) : style.specialPressed } }
+    }
+
+    // MARK: касания
+    private func cap(at p: CGPoint) -> KeyCap? {
+        caps.first { $0.hit.contains(p) } ?? caps.min { d($0.frame, p) < d($1.frame, p) }
+    }
+    private func d(_ r: CGRect, _ p: CGPoint) -> CGFloat { let x = max(r.minX - p.x, 0, p.x - r.maxX), y = max(r.minY - p.y, 0, p.y - r.maxY); return x * x + y * y }
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: 0, dy: 0).contains(p) }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            if active != nil { finish() }              // быстрый набор двумя пальцами: предыдущая клавиша засчитывается
+            let p = t.location(in: self); guard let c = cap(at: p) else { continue }
+            active = t; current = c; startX = p.x; cursorX = p.x; consumed = false; trackpad = false; tapPoint = p
+            delegate?.touchDown(c.kind); highlight(c, true)
+            switch c.kind {
+            case .shift:
+                consumed = true; let now = t.timestamp
+                if now - lastShift < 0.32 { lastShift = 0; delegate?.doubleShift() } else { lastShift = now; delegate?.press(.shift, repeated: false) }
+            case .backspace:
+                consumed = true; repeats = 0; delegate?.press(.backspace, repeated: false)
+                timer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self] _ in self?.repeatDelete() }
+            case .page, .globe:
+                hold(0.5) { [weak self] in guard let self, let c = self.current else { return }; self.consumed = true; self.delegate?.longPress(c.kind) }
+            case .space:
+                hold(0.4) { [weak self] in guard let self else { return }; self.trackpad = true; self.consumed = true; self.cursorX = self.tapPoint.x; UIView.animate(withDuration: 0.15) { self.caps.forEach { $0.label.alpha = 0; $0.icon.alpha = 0 } } }
+            case .char(let s):
+                let alts = Self.alternates(s, shift != .off && page == .letters)
+                if !alts.isEmpty { hold(0.38) { [weak self] in guard let self, let c = self.current else { return }; self.popup.show(alts, over: c.frame, in: self.bounds, style: self.style); self.bringSubviewToFront(self.popup) } }
+            default: break
+            }
+        }
+    }
+    private var tapPoint = CGPoint.zero
+    private func hold(_ s: TimeInterval, _ f: @escaping () -> Void) { holdTimer?.invalidate(); holdTimer = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { _ in f() } }
+    private func repeatDelete() {
+        repeats += 1; delegate?.press(.backspace, repeated: true)
+        timer = Timer.scheduledTimer(withTimeInterval: repeats > 20 ? 0.12 : 0.09, repeats: false) { [weak self] _ in self?.repeatDelete() }
+    }
+    /// Сколько раз подряд сработало удаление: после 20 удаляем словами.
+    var deleteStreak: Int { repeats }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = active, touches.contains(t) else { return }
+        let p = t.location(in: self); 
+        if trackpad {
+            let step: CGFloat = 9; let n = Int((p.x - cursorX) / step)
+            if n != 0 { cursorX += CGFloat(n) * step; delegate?.moveCursor(n) }
+            return
+        }
+        if popup.options.count > 1, !popup.isHidden { popup.track(p.x, style); return }
+        guard !consumed, let c = cap(at: p), c !== current else { tapPoint = p; return }
+        if case .char = c.kind, case .char? = current?.kind { holdTimer?.invalidate(); highlight(current, false); current = c; highlight(c, true) }
+        tapPoint = p
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = active, touches.contains(t) { finish() } }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = active, touches.contains(t) { consumed = true; finish() } }
+
+    private func finish() {
+        timer?.invalidate(); holdTimer?.invalidate(); active = nil
+        let c = current; current = nil
+        if trackpad { trackpad = false; UIView.animate(withDuration: 0.15) { self.caps.forEach { $0.label.alpha = 1; $0.icon.alpha = 1 } } }
+        let alt = popup.options.count > 1 && !popup.isHidden ? popup.value : nil
+        highlight(c, false)
+        guard let c, !consumed else { return }
+        if case .char(let s) = c.kind {
+            if let alt { delegate?.key(alt, tap: nil) } else {
+                delegate?.key(shift != .off && page == .letters ? s.uppercased() : s,
+                              tap: page == .letters ? Tap(x: Float(tapPoint.x / max(1, bounds.width)), y: Float(max(0, min(2.99, tapPoint.y / max(1, bounds.height / 4))))) : nil)
+            }
+        } else { delegate?.press(c.kind, repeated: false) }
+    }
+    func cancel() { timer?.invalidate(); holdTimer?.invalidate(); consumed = true; if active != nil { finish() } }
+
+    static func alternates(_ s: String, _ up: Bool) -> [String] {
+        let m: [String: String] = ["е": "её", "ь": "ьъ", "и": "иі", "г": "гґ", "a": "aàáâäæãå", "e": "eèéêë", "i": "iîïíì", "o": "oôöòóœø", "u": "uûüùú", "c": "cçć", "n": "nñń", "s": "sßś", "y": "yÿ", "l": "lł", "z": "zžź",
+                                   "-": "-–—•", "/": "/\\", "₽": "₽$€£¥₴₸", "&": "&§", "\"": "\"«»„“”", ".": ".…", "?": "?¿", "!": "!¡", "'": "'’‘`", "%": "%‰", "=": "=≠≈", "0": "0°"]
+        guard let a = m[s] else { return [] }
+        return a.map { up ? String($0).uppercased() : String($0) }
+    }
+    /// Для проверки вида в тестах.
+    func previewPopup(_ s: String) { if let c = caps.first(where: { $0.kind == .char(s) }) { highlight(c, true) } }
+}
