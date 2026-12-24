@@ -2,7 +2,7 @@ import XCTest
 
 /// Весь путь пользователя: включить клавиатуру в Настройках, выбрать глобусом, печатать по одной букве.
 final class LiveTests: XCTestCase {
-    let app = XCUIApplication(), prefs = XCUIApplication(bundleIdentifier: "com.apple.Preferences"), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let app = XCUIApplication(bundleIdentifier: "com.klava.keys"), prefs = XCUIApplication(bundleIdentifier: "com.apple.Preferences"), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var n = 0
 
     private func shot(_ name: String) {
