@@ -31,7 +31,10 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
-    private func content(_ w: CGFloat) -> CGFloat { Brain.height(width: w, compact: traitCollection.verticalSizeClass == .compact) + (brain?.extra ?? 0) }
+    private func content(_ w: CGFloat) -> CGFloat {
+        let low = traitCollection.verticalSizeClass == .compact; if brain?.compact != low { brain?.compact = low; brain?.setNeedsLayout() }
+        return Brain.height(width: w, compact: low) + (brain?.extra ?? 0)
+    }
     #if DEBUG
     private var geometry = ""   // для сквозного теста: где система разместила клавиатуру
     #endif

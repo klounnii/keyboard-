@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:   # iOS 26 и iOS 27, экраны 402, 390 и 440 pt
-        include: [{ os: macos-26, model: Pro }, { os: macos-26, model: e }, { os: xcode-27, model: Pro }, { os: xcode-27, model: e }, { os: xcode-27, model: Max }]
+        include: [{ os: macos-26, model: Pro }, { os: macos-26, model: e }, { os: macos-26, model: Max }, { os: xcode-27, model: Pro }, { os: xcode-27, model: e }, { os: xcode-27, model: Max }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env: { MODEL: "${{ matrix.model }}" }

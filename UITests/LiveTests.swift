@@ -95,8 +95,9 @@ final class LiveTests: XCTestCase {
         for _ in 0..<4 where !(icon.exists && icon.isHittable) { home.swipeLeft(); sleep(1) }
         guard icon.exists, icon.isHittable else { tree(home, "нет иконки"); shot("нет-иконки"); return false }
         press(icon); guard app.wait(for: .runningForeground, timeout: 30) else { shot("не-открылась"); return false }
-        sleep(3); let f = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
-        guard f.waitForExistence(timeout: 10) else { tree(app, "нет поля"); return false }
+        // На медленной машине поле появляется не сразу, а какого оно вида, видно только тогда.
+        let line = app.textFields.firstMatch, area = app.textViews.firstMatch; for _ in 0..<30 where !line.exists && !area.exists { sleep(1) }
+        sleep(1); let f = line.exists ? line : area; guard f.exists else { tree(app, "нет поля"); shot("нет-поля"); return false }
         press(f); sleep(3); return true
     }
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.

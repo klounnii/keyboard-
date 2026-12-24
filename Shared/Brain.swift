@@ -40,7 +40,9 @@ final class Brain: UIView, KeyboardViewDelegate {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     /// Полоска подсказок. У родной клавиатуры iOS 26 от верха панели до клавиш 52 pt, но над чужой клавиатурой система
     /// сама рисует ещё 17 pt стекла, куда рисовать нельзя. Поэтому своя полоска ниже на эти 17 pt. Лёжа стекла сверху нет.
-    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? 25.5 : 29.5 }
+    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 45.5 : 25.5) : 29.5 }
+    /// Сколько стекла система рисует над нашим видом сама. На больших iPhone с iOS 27 его нет.
+    static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 700 || (KeyStyle.latest && width >= 410) ? 0 : 17 }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     var needsGlobe = false { didSet { keys.showsGlobe = needsGlobe || settings.globeKey } }
 
@@ -54,18 +56,25 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: bounds.height - extra < 215) + extra; keys.popup.room = h - 1
+        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: isCompact) + extra; keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
-        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; search?.frame = strip.frame
+        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; search?.frame = strip.frame
     }
-    private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; strip.isHidden = p is EmojiPanel; setNeedsLayout() }
+    private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; strip.isHidden = p is EmojiPanel; if p is EmojiPanel { onResize?() }; setNeedsLayout() }
     /// Вернуть клавиши. Панель отпускаем чуть позже: её кнопка ещё дорабатывает своё нажатие.
-    func closePanel() { endSearch(); guard let p = panel else { return }; panel = nil; p.removeFromSuperview(); keys.isHidden = false; strip.isHidden = false; DispatchQueue.main.async { _ = p } }
+    func closePanel() { endSearch(); guard let p = panel else { return }; panel = nil; p.removeFromSuperview(); keys.isHidden = false; strip.isHidden = false; if p is EmojiPanel { onResize?(); setNeedsLayout() }; DispatchQueue.main.async { _ = p } }
 
     // MARK: поиск эмодзи
     /// Пока ищем, клавиши печатают в строку поиска, а не в поле. Клавиатура на это время чуть выше, как у родной.
     private(set) var search: EmojiSearch?
-    var extra: CGFloat { search == nil ? 0 : EmojiSearch.extra }
+    /// Насколько клавиатура сейчас выше обычного: меню эмодзи и поиск у Apple выше клавиш.
+    var extra: CGFloat {
+        if search != nil { return EmojiSearch.extra }; guard panel is EmojiPanel, bounds.width > 0 else { return 0 }
+        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact).height - Brain.height(width: bounds.width, compact: isCompact))
+    }
+    /// Телефон лежит. Знает контроллер, без него судим по высоте.
+    var compact: Bool?
+    private var isCompact: Bool { compact ?? (bounds.height - (search == nil ? 0 : EmojiSearch.extra) < 215) }
     var onResize: (() -> Void)?
     private func openEmoji() {
         let e = EmojiPanel(); e.onPick = { [weak self] s in self?.click(); self?.closeWord(); self?.type(s) }; e.onClose = { [weak self] in self?.closePanel(); self?.updateShift(); self?.refresh() }

@@ -30,7 +30,8 @@ final class ShotTests: XCTestCase {
         brain.strip.setTranslating(true, code: "en"); brain.strip.setDraft("привет, как дела", "", done: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setDraft("привет, как дела, я думаю, что успею к семи, но не жди меня, если я опоздаю", "", done: true); host.layoutIfNeeded(); save(host, "kb-translate-long"); brain.strip.setTranslating(false, code: "en")
         brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick"); brain.closePanel()
         for dark in [true, false] { brain.systemDark = dark; host.backgroundColor = dark ? UIColor(white: 0.12, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
-            brain.press(.emoji, repeated: false); host.layoutIfNeeded(); brain.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); save(host, "kb-emoji-\(dark ? "dark" : "light")"); brain.closePanel() }
+            let h = host.frame.size.height; brain.press(.emoji, repeated: false); host.frame.size.height = h + brain.extra; brain.frame = host.bounds; host.layoutIfNeeded(); brain.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); save(host, "kb-emoji-\(dark ? "dark" : "light")")
+            brain.closePanel(); host.frame.size.height = h; brain.frame = host.bounds; host.layoutIfNeeded() }
         brain.systemDark = true; host.backgroundColor = UIColor(white: 0.12, alpha: 1); brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onSearch?(); for c in "серд" { brain.key(String(c), tap: nil) }
         host.frame.size.height += brain.extra; brain.frame = host.bounds; host.layoutIfNeeded(); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-emoji-search")
     }

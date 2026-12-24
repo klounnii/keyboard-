@@ -87,8 +87,19 @@ final class KeyboardTests: XCTestCase {
         for (q, want) in [("собака", "🐶"), ("огонь", "🔥"), ("fire", "🔥"), ("россия", "🇷🇺"), ("пицца", "🍕")] { s.set(q); XCTAssertTrue(s.found.prefix(12).contains { $0.text == want }, "\(q): \(s.found.prefix(12).map(\.text))") }
         s.set("серд"); XCTAssertEqual(s.found.first?.text, "❤️")
         s.set("я"); brain.press(.backspace, repeated: false); XCTAssertEqual(s.query, ""); s.onPick?("❤️"); XCTAssertEqual(field.before, "❤️")
-        brain.press(.backspace, repeated: false); XCTAssertNil(brain.search); XCTAssertNotNil(brain.panel); XCTAssertEqual(brain.extra, 0)
-        brain.closePanel(); XCTAssertFalse(brain.strip.isHidden); type("да"); XCTAssertEqual(field.before, "❤️да")
+        brain.press(.backspace, repeated: false); XCTAssertNil(brain.search); XCTAssertNotNil(brain.panel)
+        brain.closePanel(); XCTAssertEqual(brain.extra, 0); XCTAssertFalse(brain.strip.isHidden); type("да"); XCTAssertEqual(field.before, "❤️да")
+    }
+    /// Меню эмодзи против рамок родного на экране 402 pt (iOS 26) и 440 pt (iOS 27): ряды, колонки и разделы на тех же местах.
+    func testEmojiMenuMatchesApple() throws {
+        guard KeyStyle.modern else { return }
+        let W: CGFloat = KeyStyle.latest ? 440 : 402, low: CGFloat = KeyStyle.latest ? 881 : 799   // низ нашего вида на экране
+        brain.frame = CGRect(x: 0, y: 0, width: W, height: Brain.height(width: W, compact: false)); brain.compact = false; brain.press(.emoji, repeated: false)
+        brain.frame.size.height += brain.extra; brain.layoutIfNeeded(); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.layoutIfNeeded(); let y0 = low - brain.bounds.height
+        let first = e.convert(e.cellFrame(0, 0), to: brain).offsetBy(dx: 0, dy: y0), second = e.convert(e.cellFrame(6, 0), to: brain).offsetBy(dx: 0, dy: y0), smile = e.convert(e.cellFrame(0, 1), to: brain)
+        XCTAssertEqual(first.midX, KeyStyle.latest ? 28 : 26, accuracy: 0.6); XCTAssertEqual(first.midY, KeyStyle.latest ? 652 : 585, accuracy: 0.8)
+        XCTAssertEqual(second.midX, KeyStyle.latest ? 70 : 72, accuracy: 0.6); XCTAssertEqual(second.midY, KeyStyle.latest ? 692 : 623.7, accuracy: 0.8); XCTAssertEqual(smile.midX, KeyStyle.latest ? 300 : 316, accuracy: 0.6)
+        let f = e.fieldFrame; XCTAssertEqual(f.minY + y0, KeyStyle.latest ? 567 : 496, accuracy: 1); XCTAssertEqual(f.size, CGSize(width: W - 18, height: 40))
     }
     func testEmojiOpensFast() {
         var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }

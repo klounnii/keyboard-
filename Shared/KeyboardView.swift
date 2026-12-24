@@ -168,7 +168,7 @@ final class KeyboardView: UIView {
         if width >= 700 { return Grid(pitch: 65, gap: 11, foot: 5.5) }
         guard KeyStyle.modern else { return Grid(pitch: width >= 410 ? 56.5 : 54, gap: 11, foot: 5.5) }
         // iOS 27: последний ряд прижат к системной панели вплотную, ниже чужой клавиатуре места не дают
-        if KeyStyle.latest { return Grid(pitch: width >= 410 ? 56 : 54, gap: 11, foot: 0) }
+        if KeyStyle.latest { return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 8) : Grid(pitch: 54, gap: 11, foot: 0) }
         return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 5) : Grid(pitch: 54, gap: 11, foot: 3)
     }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { grid(width: width, compact: compact).height }
