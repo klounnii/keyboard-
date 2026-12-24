@@ -47,8 +47,12 @@ final class LiveTests: XCTestCase {
         shot("list"); guard open(["Клава", "Klava"], "klava") else { return }
         shot("added"); guard open(["Клава", "Klava"], "klava-row") else { return }
         let s = prefs.switches.firstMatch; guard s.waitForExistence(timeout: 4) else { tree(prefs, "нет полного доступа"); return }
-        s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); sleep(2); shot("access")
-        for a in [prefs, home] { if let ok = find(a, ["Разрешить", "Allow"], [.button], wait: 2) { press(ok); sleep(2); break } }
+        for i in 0..<4 where s.value as? String != "1" {   // первое касание на медленной машине иногда пропадает
+            if i % 2 == 0 { s.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() } else { s.switches.firstMatch.exists ? s.switches.firstMatch.tap() : s.tap() }
+            sleep(2); if i == 0 { shot("access") }
+            for a in [prefs, home] { if let ok = find(a, ["Разрешить", "Allow"], [.button], wait: 2) { press(ok); sleep(3); break } }
+        }
+        XCTAssertEqual(s.value as? String, "1", "полный доступ не включился")
         print("LIVE полный доступ:", s.value ?? "-"); shot("enabled")
     }
 
@@ -116,8 +120,10 @@ final class LiveTests: XCTestCase {
             s.children.dropFirst().forEach { go($0, 0) }
         }
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
-        guard let e = find(app, ["Эмодзи", "эмодзи", "Emoji", "emoji", "Следующая клавиатура"], [.key, .button], wait: 4) else { return tree(app, "нет клавиши эмодзи") }
-        press(e); sleep(3); shot("emoji-1"); frames("начало")
+        guard let e = find(app, ["Эмодзи", "эмодзи", "Emoji", "emoji"], [.key, .button], wait: 4) else { return tree(app, "нет клавиши эмодзи") }
+        press(e); sleep(3); skipIntro()
+        if e.exists, app.keys["Q"].exists || key("й").exists { press(e); sleep(3); skipIntro() }   // первое касание ушло на подсказку системы
+        shot("emoji-1"); frames("начало")
         let W = app.frame.width, H = app.frame.height
         at(W * 0.8, H - 200).press(forDuration: 0.05, thenDragTo: at(W * 0.2, H - 200)); sleep(2); shot("emoji-2"); frames("дальше")
         at(W * 0.8, H - 200).press(forDuration: 0.05, thenDragTo: at(W * 0.5, H - 200)); sleep(2); shot("emoji-3")
