@@ -132,7 +132,7 @@ struct MoreSettings: View {
                     Row("Переводчик Google", "Кнопка слева над клавишами", $m.settings.translator)
                     Picker("Переводить на", selection: $m.settings.translateTo) { ForEach(Translator.languages.filter { $0.code != "ru" }, id: \.code) { Text($0.name).tag($0.code) } }
                     SecureField("Свой ключ Google Cloud (не обязательно)", text: $m.settings.googleKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Переводчик") } footer: { Text("Открой его кнопкой слева над клавишами, напечатай текст и коснись готового перевода. Для интернета клавиатуре нужен «Полный доступ». Русский переводится на выбранный язык, любой другой на русский. Пока переводчик открыт, текст поля отправляется в Google. Всё остальное остаётся на телефоне.") }
+                } header: { Text("Переводчик") } footer: { Text("Открой его кнопкой слева над клавишами, печатай как обычно: перевод сам встанет в поле, а набранное видно над клавишами. Для интернета клавиатуре нужен «Полный доступ». Русский переводится на выбранный язык, любой другой на русский. Пока переводчик открыт, набранный текст отправляется в Google. Всё остальное остаётся на телефоне.") }
                 Section("Анимация исправления") {
                     Picker("Когда слово исправлено", selection: $m.settings.effect) { ForEach(effects, id: \.0) { Text($0.1).tag($0.0) } }
                     if m.settings.effect != .none {

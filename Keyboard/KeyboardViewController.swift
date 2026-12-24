@@ -28,7 +28,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
     }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right, .bottom] }
-    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.persist(wait: true); brain.sound.stop() }
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.leave(); brain.persist(wait: true); brain.sound.stop() }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
     private func content(_ w: CGFloat) -> CGFloat { Brain.height(width: w, compact: traitCollection.verticalSizeClass == .compact) + (brain?.extra ?? 0) }

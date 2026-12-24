@@ -103,7 +103,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var smart: Bool { !raw && corrector != nil && !settings.paused }
 
     /// Текст поменялся снаружи или курсор передвинули.
-    func contextChanged(external: Bool) { if external { taps = []; keepLower = false; autoSpace = false; if let l = last, target?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
+    func contextChanged(external: Bool) { checkField(); if external, draft == nil { taps = []; keepLower = false; autoSpace = false; if let l = last, input?.before.hasSuffix(l.edit.insert + l.sep) != true { last = nil } }; updateShift(); refresh() }
 
     // MARK: клавиши
     func touchDown(_ k: KeyKind) {
@@ -118,12 +118,12 @@ final class Brain: UIView, KeyboardViewDelegate {
         ahead = (tail, keys.lang, c.nextLetters(tail, lang: keys.lang), true)
     }
     func aim(_ t: Tap, space: ClosedRange<Float>) -> Character? {
-        guard smart, let c = corrector, let b = target?.before else { return nil }
+        guard smart, let c = corrector, let b = input?.before else { return nil }
         foresee(search?.query ?? b); return c.pick(t, keys.lang, next: ahead.letters, space: space)
     }
     func key(_ s: String, tap: Tap?) {
         if let q = search { q.set(q.query + s); if keys.shift == .on { keys.shift = .off }; return }
-        guard let t = target, let c = s.first else { return }
+        checkField(); guard let t = input, let c = s.first else { return }
         if ".,!?;:".contains(c) {
             if autoSpace, t.before.hasSuffix(" ") { t.deleteBackward() } else { closeWord(sep: s) ; }
             autoSpace = false; type(s, keepUndo: true)
@@ -137,12 +137,12 @@ final class Brain: UIView, KeyboardViewDelegate {
         if c == "'" , keys.page != .letters { keys.page = .letters }
         updateShift(); refresh()
     }
-    private func type(_ s: String, keepUndo: Bool = false) { target?.insert(s); if !keepUndo, !(s.first?.isLetter ?? false) { last = nil } }
+    private func type(_ s: String, keepUndo: Bool = false) { input?.insert(s); if !keepUndo, !(s.first?.isLetter ?? false) { last = nil } }
 
     /// Слово закончено: исправляем, учимся, запоминаем для отмены.
     @discardableResult private func closeWord(sep: String = "") -> Bool {
         defer { taps = []; keepLower = false }
-        guard let t = target, smart, let c = corrector else { return false }
+        guard let t = input, smart, let c = corrector else { return false }
         let before = t.before, touches = taps.contains { $0.x > 1 } ? nil : taps
         guard let e = c.commit(before, taps: touches, keepLower: keepLower) else { last = nil; learn(before); return false }
         for _ in 0..<e.delete { t.deleteBackward() }
@@ -161,7 +161,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
 
     func press(_ k: KeyKind, repeated: Bool) {
-        guard let t = target else { return }
+        guard let t = input else { return }
         if let q = search {
             switch k {
             case .space: q.set(q.query + " "); if keys.page != .letters { keys.page = .letters }
@@ -175,6 +175,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             }
             return
         }
+        if search == nil, draftTakes(k) { return }
         switch k {
         case .space:
             let now = Date().timeIntervalSince1970, b = t.before
@@ -216,11 +217,11 @@ final class Brain: UIView, KeyboardViewDelegate {
             open(q)
         } else if k == .globe { onSystemKeyboards?() }
     }
-    func moveCursor(_ n: Int) { guard search == nil else { return }; target?.move(n); taps = []; last = nil; if settings.haptics { haptic.impactOccurred(intensity: 0.35) } }
+    func moveCursor(_ n: Int) { guard search == nil else { return }; input?.move(n); taps = []; last = nil; if draft != nil { refresh() }; if settings.haptics { haptic.impactOccurred(intensity: 0.35) } }
 
     /// Вернуть, как было набрано, и больше так это слово не исправлять.
     func undo(keepSeparator: Bool) {
-        guard let t = target, let l = last, t.before.hasSuffix(l.edit.insert + l.sep) else { last = nil; return }
+        guard let t = input, let l = last, t.before.hasSuffix(l.edit.insert + l.sep) else { last = nil; return }
         for _ in 0..<(l.edit.insert.count + l.sep.count) { t.deleteBackward() }
         t.insert(l.edit.removed + (keepSeparator ? l.sep : "")); last = nil; taps = []
         memory.reject(l.edit.keys); dirty += 1; stats.add { $0.undone += 1 }
@@ -229,7 +230,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
 
     private func updateShift() {
-        guard search == nil, keys.shift != .locked, let b = target?.before else { return }
+        guard search == nil, keys.shift != .locked, let b = input?.before else { return }
         let s: KeyboardView.Shift = wantsShift(b) ? .on : .off; if keys.shift != s { keys.shift = s }
     }
     private func wantsShift(_ b: String) -> Bool {
@@ -247,7 +248,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     func refresh() { guard !pending else { return }; pending = true; DispatchQueue.main.async { [weak self] in self?.flush() } }
     func flush() {
         guard pending else { return }; pending = false; guard search == nil else { return }
-        guard let t = target else { return }
+        guard let t = input else { return }
         foresee(t.before)
         if strip.translating { scheduleTranslation(); return }
         suggestions = raw || corrector == nil ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
@@ -258,7 +259,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {
-        flush(); guard let t = target else { return }
+        flush(); guard let t = input else { return }
         switch a {
         case .undo: undo(keepSeparator: true)
         case .typed:   // оставить как набрано
@@ -273,49 +274,128 @@ final class Brain: UIView, KeyboardViewDelegate {
                 t.insert(" ")
             }
             autoSpace = true; updateShift(); refresh()
-        case .translate: closeWord(); strip.setTranslating(true, code: settings.translateTo); translation = nil; asked = ""; refresh()
-        case .closeTranslate: work?.cancel(); strip.setTranslating(false, code: settings.translateTo); updateShift(); refresh()
-        case .language(let c): settings.translateTo = c; Store.save(settings); asked = ""; refresh()
+        case .translate: closeWord(); openTranslator()
+        case .closeTranslate: closeTranslator()
+        case .language(let c):
+            settings.translateTo = c; Store.save(settings); asked = nil; shown = nil
+            if let r = translation { translate(r.source, reading: true) } else { refresh() }
         case .pasteTranslate:
             guard hasNetwork, let s = UIPasteboard.general.string, s.contains(where: \.isLetter) else { strip.setTranslation(hasNetwork ? "Сначала скопируй текст" : Brain.needAccess, ready: false); return }
             translate(String(s.prefix(1500)), reading: true)
-        case .applyTranslation:
-            guard let r = translation else { return }
-            if !r.reading { if t.selected?.isEmpty ?? true { if !t.after.isEmpty { t.move(t.after.count) }; for _ in r.source { t.deleteBackward() } } else { t.deleteBackward() } }
-            t.insert(r.text); translation = nil; asked = r.text; taps = []; last = nil; strip.setTranslation("Готово", ready: false); updateShift()
+        case .applyTranslation:   // перевод скопированного: он для чтения, в поле встаёт только по касанию
+            guard let r = translation, let f = target else { return }
+            settle(); f.insert(r.text); resetDraft(keeping: r.text); strip.setTranslation("Готово", ready: false); shown = "|"; updateShift()
         }
     }
 
     // MARK: переводчик
     static let needAccess = "Нужен «Полный доступ»: Настройки → Клава → Клавиатуры"
-    private var translation: (source: String, text: String, reading: Bool)?, asked = ""
+    /// Черновик живёт, пока переводчик открыт: печатаем в него, а перевод сам встаёт в поле и обновляется на ходу.
+    private(set) var draft: Draft?
+    private var input: TextTarget? { draft ?? target }
+    private var translation: (source: String, text: String)?   // перевод скопированного текста
+    private var put = "", lead = "", lastPut = ""   // что стоит в поле от нас, пробел перед ним, последний готовый перевод
+    private var asked: String?, done: String?, shown: String?, failed: String?, wrote: TimeInterval = 0, enterAfter = false
+
+    private func openTranslator() {
+        strip.setTranslating(true, code: settings.translateTo); resetDraft(keeping: lastPut)
+        guard hasNetwork, let f = target else { strip.setTranslation(Brain.needAccess, ready: false); return }
+        let d = Draft(); draft = d; keepLower = false; last = nil
+        if let s = f.selected, !s.isEmpty { d.before = s }
+        else if lastPut.isEmpty || !f.before.hasSuffix(lastPut) {   // готовый перевод обратно не переводим, пишем дальше после него
+            if !f.after.isEmpty { f.move(f.after.count) }; d.before = f.before; put = d.before
+        }
+        updateShift(); refresh()
+    }
+    private func closeTranslator() {
+        settle(); resetDraft(keeping: put.isEmpty ? lastPut : put); draft = nil; strip.setTranslating(false, code: settings.translateTo); updateShift(); refresh()
+    }
+    /// Клавиатуру прячут: черновик к другому полю не относится.
+    func leave() { guard draft != nil else { return }; settle(); resetDraft(keeping: put.isEmpty ? lastPut : put) }
+    /// Перевод не успел прийти, а черновик закрывают: оставляем набранное, чтобы ничего не пропало.
+    private func settle() { if let d = draft, done != trimmed(d.text), !trimmed(d.text).isEmpty { write(d.text) } }
+    private func resetDraft(keeping t: String) {
+        work?.cancel(); job += 1; lastPut = t; put = ""; lead = ""; asked = nil; done = nil; shown = nil; failed = nil; translation = nil; enterAfter = false; taps = []; last = nil
+        draft?.before = ""; draft?.after = ""
+    }
+    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Сообщение отправили или курсор переставили: то, что в поле, больше не наш перевод. Начинаем новый черновик.
+    private func checkField() {
+        guard draft != nil, !put.isEmpty, let f = target, Date().timeIntervalSince1970 - wrote > 0.25 else { return }
+        let b = f.before; if b.hasSuffix(put) || (!b.isEmpty && put.hasSuffix(b)) { return }   // iOS может отдать только конец длинного текста
+        resetDraft(keeping: b.isEmpty ? "" : put); refresh()
+    }
+    /// Меняем в поле только то, что отличается, чтобы текст не мигал.
+    private func write(_ s: String) {
+        guard let f = target else { return }
+        if put.isEmpty, !s.isEmpty {
+            if !(f.selected ?? "").isEmpty { f.deleteBackward(); lead = "" }
+            else if let l = f.before.last, !l.isWhitespace, s.first?.isLetter == true { lead = " " } else { lead = "" }
+        }
+        let new = s.isEmpty ? "" : lead + s, same = zip(put, new).prefix { $0 == $1 }.count, n = put.count - same, was = f.before
+        for _ in 0..<n { f.deleteBackward() }
+        // в хинди и тайском iOS стирает знак по частям: добираем остаток
+        if n > 0, put.unicodeScalars.count > put.count, was.hasSuffix(put), f.before != was {
+            let want = was.dropLast(n); var left = 60; while left > 0, f.before.count > want.count || (f.before.count == want.count && f.before != want), f.before.hasPrefix(want.dropLast()) { f.deleteBackward(); left -= 1 }
+        }
+        if same < new.count { f.insert(String(new.dropFirst(same))) }
+        put = new; wrote = Date().timeIntervalSince1970
+    }
+    /// Клавиши, которые в переводчике работают с самим полем.
+    private func draftTakes(_ k: KeyKind) -> Bool {
+        guard let d = draft, let f = target else { return false }; checkField()
+        switch k {
+        case .backspace where d.text.isEmpty: write(""); f.deleteBackward(); refresh(); return true
+        case .enter:
+            closeWord(sep: "\n"); if keys.page != .letters { keys.page = .letters }
+            let s = trimmed(d.text)
+            if s.isEmpty || done == s || failed == s { finishEnter() } else { enterAfter = true; work?.cancel(); if asked != s { translate(s, reading: false) } }
+            return true
+        default: return false
+        }
+    }
+    private func finishEnter() { target?.insert("\n"); resetDraft(keeping: ""); updateShift(); refresh() }
+
     private func scheduleTranslation() {
-        guard let t = target else { return }
-        let s = t.selected.flatMap { $0.isEmpty ? nil : $0 } ?? (t.before + t.after)
+        guard let d = draft else { return }
+        let s = trimmed(d.text), line = d.before + "|" + d.after
+        if line != shown { if shown != nil || !d.text.isEmpty { translation = nil }; shown = line; showDraft() }
         guard s != asked else { return }
-        work?.cancel(); translation = nil
-        guard s.contains(where: \.isLetter) else { strip.setTranslation("Печатай: перевод появится здесь", ready: false); return }
+        work?.cancel(); enterAfter = false; failed = nil
+        if s == done { job += 1; asked = s; return }   // стёрли до уже переведённого: оно и стоит в поле
+        guard s.contains(where: \.isLetter) else { job += 1; asked = s; done = s; write(s); showDraft(); return }   // цифры и эмодзи переводить нечего
         let w = DispatchWorkItem { [weak self] in self?.translate(s, reading: false) }; work = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+    }
+    private func showDraft() {
+        guard let d = draft else { return }
+        if d.text.isEmpty { strip.setTranslation("Печатай: перевод сам встанет в поле", ready: false) } else { strip.setDraft(d.before, d.after, done: done == trimmed(d.text)) }
     }
     /// Запрос в сеть; в тестах подменяется.
     var fetch: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void = { r, f in Net.session.dataTask(with: r, completionHandler: f).resume() }
     private var job = 0
     private func translate(_ s: String, reading: Bool) {
-        if !reading { asked = s }
-        strip.setTranslation("Перевожу…", ready: false); job += 1
+        if reading { work?.cancel(); if done != asked { asked = nil }; strip.setTranslation("Перевожу…", ready: false) } else { asked = s }
+        translation = nil; job += 1
         let to = Translator.target(for: s, chosen: settings.translateTo); strip.setCode(to)
         ask(Translator.requests(s, to: to, key: settings.googleKey.trimmingCharacters(in: .whitespacesAndNewlines))[...], s, reading, job, "")
     }
     /// Пробуем адреса Google по очереди, пока один не ответит переводом.
     private func ask(_ rest: ArraySlice<URLRequest>, _ s: String, _ reading: Bool, _ n: Int, _ why: String) {
-        guard let r = rest.first else { asked = ""; strip.setTranslation(hasNetwork ? why : Brain.needAccess, ready: false); return }
+        guard let r = rest.first else {
+            if !reading, let d = draft { asked = s; done = nil; failed = s; enterAfter = false; write(d.text) }   // не перевелось: пусть в поле будет хотя бы набранное
+            strip.setTranslation(hasNetwork ? why : Brain.needAccess, ready: false); return
+        }
         fetch(r) { [weak self] d, resp, e in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, text = code == 200 ? d.flatMap(Translator.parse) : nil
             DispatchQueue.main.async {
                 guard let self, self.job == n, self.strip.translating else { return }
-                if let text { self.translation = (s, text, reading); self.strip.setTranslation(text, ready: true) }
-                else { self.ask(rest.dropFirst(), s, reading, n, e != nil ? "Нет связи с Google. Проверь интернет" : "Google не ответил (\(code)). Попробуй ещё раз") }
+                guard let text else { self.ask(rest.dropFirst(), s, reading, n, e != nil ? "Нет связи с Google. Проверь интернет" : "Google не ответил (\(code)). Попробуй ещё раз"); return }
+                if reading { self.translation = (s, text); self.strip.setTranslation(text, ready: true); return }
+                self.checkField(); guard self.job == n, let d = self.draft else { return }
+                self.write(self.trimmed(text)); self.done = s; self.showDraft()
+                if self.enterAfter, self.trimmed(d.text) == s { self.finishEnter() }
             }
         }
     }

@@ -58,10 +58,11 @@ final class LiveTests: XCTestCase {
     private func translate() {
         guard let b = find(app, ["Переводчик"], [.button], wait: 3) else { return XCTFail("нет кнопки переводчика") }
         press(b)
-        let done = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'how are you'")).firstMatch
-        let ok = done.waitForExistence(timeout: 15); shot("translate"); print("LIVE перевод:", ok ? done.label : "нет")
-        XCTAssertTrue(ok, "перевод не пришёл"); guard ok else { tree(app, "нет перевода"); return }
-        press(done); sleep(1); shot("translated"); XCTAssertTrue(text.lowercased().contains("how are you"), text)
+        // Перевод должен встать в поле сам, а потом обновиться, когда допечатали ещё слово.
+        func arrives(_ w: String) -> Bool { let end = Date().addingTimeInterval(15); while !text.lowercased().contains(w), Date() < end { usleep(300_000) }; return text.lowercased().contains(w) }
+        let ok = arrives("how are you"); shot("translate"); print("LIVE перевод:", text); XCTAssertTrue(ok, "перевод не встал в поле: \(text)"); guard ok else { tree(app, "нет перевода"); return }
+        type(" собака"); let more = arrives("dog"); sleep(1); shot("translated"); print("LIVE перевод дальше:", text)
+        XCTAssertTrue(more, text); XCTAssertFalse(text.contains { ("а"..."я").contains($0) }, "русский текст остался в поле: \(text)")
         if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
     }
 

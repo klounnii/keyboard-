@@ -103,9 +103,9 @@ final class Strip: UIView {
     }
     func setTranslating(_ on: Bool, code: String) {
         translating = on; bar.isHidden = !on; if on { invite.isHidden = true }; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
-        langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод появится здесь", ready: false); setCode(code)
+        langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод сам встанет в поле", ready: false); setCode(code)
     }
-    /// Синяя галочка у готового перевода: коснись, и он встанет вместо текста.
+    /// Синяя галочка: перевод набранного уже в поле. У скопированного текста она ставит перевод в поле по касанию.
     private static let insertIcon = UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))?.withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
     func setCode(_ c: String) { langButton.setTitle("→ " + c.prefix(2).uppercased(), for: .normal) }
     /// В низкой полоске две строки обычного размера не помещаются: длинный перевод показываем мельче, чтобы он был виден целиком.
@@ -114,6 +114,8 @@ final class Strip: UIView {
         let big = UIFont.systemFont(ofSize: 15), room = result.bounds.width - 16 - (result.image(for: .normal) == nil ? 0 : 24)
         result.titleLabel?.font = bounds.height < 40 && (t as NSString).size(withAttributes: [.font: big]).width > room ? .systemFont(ofSize: 11) : big
     }
+    /// Что набрано в переводчике, с курсором.
+    func setDraft(_ before: String, _ after: String, done: Bool) { setTranslation(before + "|" + after, ready: done); result.isEnabled = false; result.alpha = 1 }
     func setTranslation(_ s: String, ready: Bool) { defer { fitResult() }; result.setTitle(s, for: .normal); result.setImage(ready ? Strip.insertIcon : nil, for: .normal); result.alpha = ready ? 1 : 0.55; result.isEnabled = ready; result.setTitleColor(style.text, for: .disabled) }
 }
 

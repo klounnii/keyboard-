@@ -135,14 +135,46 @@ final class KeyboardTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(1.2)); return (hosts, queue.count)
     }
     func testTranslationReplacesText() {
-        let r = translate("привет", [(200, #"[["Hi","ru"]]"#)]); XCTAssertEqual(r.hosts.count, 1); brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "Hi")
+        let r = translate("привет", [(200, #"[["Hi","ru"]]"#)]); XCTAssertEqual(r.hosts.count, 1); XCTAssertEqual(field.before, "Hi", "перевод встаёт сам, без касания")
     }
+    /// Google из словаря: переводит известные фразы, остальное отдаёт в скобках. Возвращает, что спрашивали.
+    private func google(_ d: [String: String]) -> () -> [String] {
+        var asked: [String] = []
+        brain.fetch = { r, f in let q = String(data: r.httpBody!, encoding: .utf8)!.dropFirst(2).removingPercentEncoding!; asked.append(q)
+            f(try! JSONSerialization.data(withJSONObject: [[d[q] ?? "[\(q)]", "ru"]]), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil) }
+        return { asked }
+    }
+    private func wait(_ t: Double = 0.6) { RunLoop.main.run(until: Date().addingTimeInterval(t)) }
+    func testTranslationTypesItself() {
+        let asked = google(["привет": "Hi", "привет, как дела": "Hi, how are you", "пока": "Bye"]); brain.strip.onTap?(.translate); wait(0.1)
+        type("привет"); XCTAssertEqual(field.before, "", "русский текст в поле не попадает"); wait(); XCTAssertEqual(field.before, "Hi")
+        type(" как дела"); XCTAssertEqual(field.before, "Hi"); type(" "); wait(); XCTAssertEqual(brain.draft?.text, "привет, как дела "); XCTAssertEqual(field.before, "Hi, how are you"); XCTAssertEqual(asked(), ["привет", "привет, как дела"], "запрос только после паузы")
+        wait(0.3); field.before = ""; brain.contextChanged(external: true)   // сразу после своей правки контроллер перепроверяет поле через 0,3 с
+        XCTAssertEqual(brain.draft?.text, "", "после отправки начинаем заново"); type("пока"); wait(); XCTAssertEqual(field.before, "Bye")
+        for _ in 0..<4 { brain.press(.backspace, repeated: false) }; wait(0.1); XCTAssertEqual(field.before, "", "стёр набранное — ушёл и перевод")
+    }
+    func testTranslationKeepsTextBefore() {
+        _ = google(["да": "yes", "нет": "no"]); field.before = "да"; brain.strip.onTap?(.translate); wait(); XCTAssertEqual(field.before, "yes")
+        brain.strip.onTap?(.closeTranslate); XCTAssertNil(brain.draft); XCTAssertEqual(field.before, "yes"); brain.strip.onTap?(.translate); wait(); XCTAssertEqual(field.before, "yes", "готовый перевод обратно не переводим")
+        type("нет"); wait(); XCTAssertEqual(field.before, "yes no"); wait(0.3); field.before = "yes no"; field.move(-3); brain.contextChanged(external: true); XCTAssertEqual(brain.draft?.text, ""); XCTAssertEqual(field.before + field.after, "yes no", "сдвинули курсор: старый перевод не трогаем")
+        brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "ye", "черновик пуст: стираем в самом поле")
+    }
+    func testEnterWaitsForTranslation() {
+        _ = google(["привет": "Hi"]); brain.strip.onTap?(.translate); wait(0.1); type("привет"); brain.press(.enter, repeated: false); wait(0.2); XCTAssertEqual(field.before, "Hi\n"); XCTAssertEqual(brain.draft?.text, "")
+        brain.fetch = { _, f in f(nil, nil, URLError(.notConnectedToInternet)) }; type("пока"); brain.press(.enter, repeated: false); wait(0.2); XCTAssertEqual(field.before, "Hi\nпока", "без сети набранное не пропадает и само не отправляется")
+        brain.press(.enter, repeated: false); wait(0.2); XCTAssertEqual(field.before, "Hi\nпока\n")
+    }
+    func testClosingTranslatorLosesNothing() {
+        _ = google([:]); brain.strip.onTap?(.translate); wait(0.1); type("привет"); brain.strip.onTap?(.closeTranslate); wait(); XCTAssertEqual(field.before, "привет"); type(" "); XCTAssertEqual(field.before, "привет ")
+        field.before = ""; brain.strip.onTap?(.translate); wait(0.1); type("секрет"); brain.leave(); let other = FakeField(); brain.target = other; brain.contextChanged(external: true); wait(); XCTAssertEqual(other.before, "", "черновик не попадает в чужое поле")
+    }
+    func testTranslatorWithoutAccess() { brain.hasNetwork = false; brain.strip.onTap?(.translate); type("привет"); XCTAssertEqual(field.before, "привет") }
     func testTranslationTriesOtherAddresses() {
         let r = translate("привет", [(302, "<html>"), nil, (200, #"[["Hello","ru"]]"#)]); XCTAssertEqual(r.hosts, ["translate.googleapis.com/translate_a/t", "translate.googleapis.com/translate_a/single", "clients5.google.com/translate_a/t"])
-        brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "Hello")
+        XCTAssertEqual(field.before, "Hello")
     }
     func testTranslationFailureKeepsText() {
-        _ = translate("привет", [nil, nil, nil]); brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "привет"); brain.strip.onTap?(.closeTranslate); type(" "); XCTAssertEqual(field.before, "привет ")
+        _ = translate("привет", [nil, nil, nil]); XCTAssertEqual(field.before, "привет"); brain.strip.onTap?(.closeTranslate); type(" "); XCTAssertEqual(field.before, "привет ")
     }
     func testSoundsAreAudible() {
         for p in SoundEngine.presets where p.id != "apple" { let x = SoundEngine.synth(p.voice, pitch: 1, length: 1); XCTAssertGreaterThan(x.map(abs).max()!, 0.2, p.id); XCTAssertFalse(x.contains { $0.isNaN }) }
