@@ -64,7 +64,23 @@ public struct Settings: Codable, Equatable, Sendable {
 /// То, чему клавиатура учится на устройстве.
 public struct Memory: Codable, Equatable, Sendable {
     public var words: [String: Int] = [:], pairs: [String: Int] = [:], rejected: [String: Int] = [:]
+    /// Среднее смещение пальца от центра клавиши, в ширинах и высотах клавиши: [сколько раз, x, y]. Ключ «*» для всех букв сразу.
+    public var aim: [String: [Float]]?
     public init() {}
+    mutating func aimed(_ c: Character, _ dx: Float, _ dy: Float) {
+        var a = aim ?? [:]
+        for k in ["*", String(c)] { var v = a[k] ?? [0, 0, 0]; guard v.count == 3 else { continue }; let n = min(v[0] + 1, k == "*" ? 2000 : 150); v = [n, v[1] + (dx - v[1]) / n, v[2] + (dy - v[2]) / n]; a[k] = v }
+        aim = a
+    }
+    /// Касания с поправкой на то, как этот человек попадает по клавишам.
+    func straighten(_ taps: [Tap], _ l: Lang) -> [Tap] {
+        guard let aim, let g = aim["*"], g.count == 3, g[0] > 60 else { return taps }
+        return taps.map { t in
+            guard t.x <= 1 else { return t }
+            let v = aim[String(Keys.nearest(t, l))] ?? [0, 0, 0], k = v[0] / (v[0] + 30), w: Float = l == .ru ? 11 : 10
+            return Tap(x: t.x - (g[1] * (1 - k) + v[1] * k) / w, y: t.y - (g[2] * (1 - k) + v[2] * k))
+        }
+    }
     static func bump(_ d: inout [String: Int], _ k: String, limit: Int) {
         d[k, default: 0] += 1
         if d.count > limit { d = d.filter { $0.value > 1 }; if d.count > limit { d = Dictionary(uniqueKeysWithValues: d.sorted { $0.value > $1.value }.prefix(limit / 2).map { ($0.key, $0.value) }) } }

@@ -3,7 +3,7 @@ import XCTest
 
 final class CorrectorTests: XCTestCase {
     static let res = ProcessInfo.processInfo.environment["KLAVA_RES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources").standardized.path
-    static let ru = Lexicon(path: res + "/ru.klx", lang: .ru)!, en = Lexicon(path: res + "/en.klx", lang: .en)!
+    static let ru = Lexicon(path: res + "/ru.klx", lang: .ru, grams: res + "/ru.lm")!, en = Lexicon(path: res + "/en.klx", lang: .en)!
     static let commas = Commas(path: res + "/commas.bin")!
     var c: Corrector!
     override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas) }
@@ -111,6 +111,38 @@ final class CorrectorTests: XCTestCase {
         XCTAssertTrue(c.suggest("Привет, прогр", lang: .ru).items.contains { $0.text.hasPrefix("програм") })
         XCTAssertFalse(c.suggest("Спокойной ", lang: .ru).items.isEmpty)
         XCTAssertEqual(c.suggest("Живу в Моск", lang: .ru).ghost, "ве")
+    }
+    func testGramsMatchDictionary() {
+        XCTAssertEqual(Self.ru.grams?.words, Self.ru.count, "ru.lm собран не с этим словарём: запусти tools/train_lm.cpp заново")
+        XCTAssertNil(Grams(path: Self.res + "/ru.lm", words: Self.ru.count + 1)); XCTAssertNil(Grams(path: Self.res + "/ru.klx", words: Self.ru.count))
+        // вероятности после контекста не больше единицы, частое продолжение вероятнее редкого
+        let a = Self.ru.find(Self.ru.encode("спокойной")!)!, b = Self.ru.find(Self.ru.encode("ночи")!)!, x = Self.ru.find(Self.ru.encode("стол")!)!
+        XCTAssertGreaterThan(Self.ru.score(b, Near(a)), Self.ru.score(x, Near(a)) + 3)
+        var sum = 0.0; Self.ru.grams!.each(Near(a)) { sum += $1 }; XCTAssertLessThanOrEqual(sum, 1.02)
+    }
+    func testHyphens() {
+        check("кто нибудь есть", "кто-нибудь есть"); check("это из за тебя", "это из-за тебя"); check("что либо", "что-либо"); check("все равно", "все равно")
+        check("что бы ты сделал", "что бы ты сделал"); check("как то раз", "как-то раз")
+        check("что то случилось", "что-то случилось"); check("где то тут", "где-то тут"); check("хочу сказать что то важное", "хочу сказать что-то важное")
+        check("это что то же самое", "это что то же самое"); check("это лучше чем то место", "это лучше, чем то место")
+    }
+    /// Слово, которое само по себе похоже на настоящее, пересматривается, когда известно следующее.
+    func testPreviousWordIsReconsidered() {
+        c.settings.commas = false
+        for (typed, want) in [("я хочу кшать сейчас", "я хочу кушать сейчас"), ("пошли в киео вечером", "пошли в кино вечером")] { check(typed, want) }
+    }
+    func testRudeWordsAreNotOffered() {
+        for t in ["иди на ", "ты ", "ну и ", "по", "му", "сук", "пиз", "бля"] {
+            for i in c.suggest(t, lang: .ru).items { if let e = Self.ru.encode(i.text.lowercased()), let id = Self.ru.find(e) { XCTAssertFalse(Self.ru.flags(id).contains(.rude), "\(t) → \(i.text)") } }
+        }
+    }
+    /// Человек всё время бьёт правее центра клавиш: клавиатура привыкает и начинает угадывать его буквы.
+    func testLearnsFingerOffset() {
+        func taps(_ w: String, _ dx: Float) -> (String, [Tap]) { let t = w.map { ch -> Tap in let m = Keys.centers[.ru]![ch]!; return Tap(x: min(1, m.x + dx / 11), y: m.y) }; return (String(t.map { Keys.nearest($0, .ru) }), t) }
+        for _ in 0..<12 { for w in ["привет", "сегодня", "работа", "хорошо", "вечером"] { let (x, t) = taps(w, 0.4); XCTAssertEqual(x, w); _ = c.commit("я " + x, taps: t) } }
+        let a = c.memory.aim!["*"]!; XCTAssertEqual(a[1], 0.4, accuracy: 0.05); XCTAssertEqual(a[2], 0, accuracy: 0.05)
+        let (x, t) = taps("окно", 0.55); XCTAssertNotEqual(x, "окно"); XCTAssertEqual(c.commit("открой " + x, taps: t)?.shown, "окно")
+        let back = try! JSONDecoder().decode(Memory.self, from: JSONEncoder().encode(c.memory)); XCTAssertEqual(back.aim?["*"], c.memory.aim?["*"])
     }
     func testSettingsSurviveUnknownFields() {
         var s = Settings(); s.level = .bold; s.myWords = ["Ы"]

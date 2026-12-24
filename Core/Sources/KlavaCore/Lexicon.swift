@@ -10,12 +10,13 @@ public enum Lang: String, Codable, CaseIterable, Sendable {
 public final class Lexicon {
     public struct Flags: OptionSet { public let rawValue: UInt8
         public init(rawValue: UInt8) { self.rawValue = rawValue }
-        public static let proper = Flags(rawValue: 1), infinitive = Flags(rawValue: 8), tsya = Flags(rawValue: 16), weak = Flags(rawValue: 32), predicate = Flags(rawValue: 64)
+        public static let proper = Flags(rawValue: 1), infinitive = Flags(rawValue: 8), tsya = Flags(rawValue: 16), weak = Flags(rawValue: 32), predicate = Flags(rawValue: 64), rude = Flags(rawValue: 128)
     }
     public enum Past: UInt8 { case none = 0, masc, femn, plural }
 
     public let lang: Lang
     public let count: Int
+    public let grams: Grams?
     public static let alphabetSize = 36
     private let data: NSData
     private let offs, bidx, bval: UnsafePointer<UInt32>
@@ -26,12 +27,12 @@ public final class Lexicon {
     static let pow: [Double] = (0..<256).map { Foundation.pow(10, Double($0) / 28 - 9) }
     static let bpow: [Double] = (0..<256).map { Foundation.pow(10, -Double($0) / 40) }
 
-    public init?(path: String, lang: Lang) {
+    public init?(path: String, lang: Lang, grams gramsPath: String? = nil) {
         guard let d = try? NSData(contentsOfFile: path, options: .alwaysMapped), d.length > 64 else { return nil }
         let p = d.bytes
         guard memcmp(p, "KLX1", 4) == 0 else { return nil }
         func u32(_ i: Int) -> Int { Int(p.load(fromByteOffset: i, as: UInt32.self)) }
-        self.lang = lang; data = d; count = u32(4); bloomBits = UInt64(u32(12))
+        self.lang = lang; data = d; count = u32(4); grams = gramsPath.flatMap { Grams(path: $0, words: u32(4)) }; bloomBits = UInt64(u32(12))
         let s = (0..<8).map { u32(16 + 4 * $0) }
         offs = (p + s[0]).assumingMemoryBound(to: UInt32.self)
         blob = (p + s[1]).assumingMemoryBound(to: UInt8.self)
@@ -112,6 +113,7 @@ public final class Lexicon {
     }
 
     public func pairProbability(_ a: Int, _ b: Int) -> Double? {
+        if let grams { return grams.pair(a, b) }
         var lo = Int(bidx[a]), hi = Int(bidx[a + 1])
         while lo < hi {
             let m = (lo + hi) / 2, id = Int(bval[m] >> 8)
@@ -132,13 +134,20 @@ public final class Lexicon {
         }
     }
     static let pairWeight = 0.65
-    func probability(_ i: Int, after prev: Int?) -> Double {
+    /// Номер «начала фразы» в модели пар и троек.
+    public var start: Int { count }
+    func probability(_ i: Int, _ near: Near) -> Double {
         let u = Lexicon.pow[Int(fr[i])]
-        guard let prev else { return u }
-        return Lexicon.pairWeight * (pairProbability(prev, i) ?? 0) + (1 - Lexicon.pairWeight) * u
+        if let grams { return grams.probability(i, near, base: u) }
+        guard let b = near.b, b < count else { return u }
+        return Lexicon.pairWeight * (pairProbability(b, i) ?? 0) + (1 - Lexicon.pairWeight) * u
     }
-    /// Zipf с учётом предыдущего слова.
-    public func score(_ i: Int, after prev: Int?) -> Double { log10(probability(i, after: prev)) + 9 }
+    /// Частота по шкале Zipf с учётом слов перед ним.
+    public func score(_ i: Int, _ near: Near) -> Double { log10(probability(i, near)) + 9 }
+    func rest(_ near: Near) -> Double { grams?.rest(near) ?? (near.b.map { $0 < count } == true ? 1 - Lexicon.pairWeight : 1) }
+    func eachNext(_ near: Near, in r: Range<Int>? = nil, _ f: (Int, Double) -> Void) {
+        if let grams { grams.each(near, in: r, f) } else if let b = near.b, b < count { forEachPair(b, in: r) { f($0, Lexicon.pairWeight * $1) } }
+    }
 
     // MARK: нечёткий поиск
     public struct Match { public let id: Int; public let cost: Float }

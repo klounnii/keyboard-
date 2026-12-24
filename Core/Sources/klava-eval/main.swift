@@ -1,19 +1,21 @@
-// Замер качества: klava-eval <Resources> <файл с фразами> [careful|balance|bold] [touch|clean] [подробно]
+// Замер качества: klava-eval <Resources> <файл с фразами> [careful|balance|bold] [touch|shift|clean|next|hyphen] [подробно]
+// shift: то же, что touch, но палец ещё и постоянно смещён вправо-вниз; видно, как клавиатура к этому привыкает.
 // touch: пальцы промахиваются (нормальный разброс вокруг клавиши) и иногда пропускают, удваивают или переставляют буквы. clean: без ошибок, видно порчу верного текста.
 // Запятые и заглавные из фраз убираются: клавиатура должна вернуть их сама.
 import Foundation
 import KlavaCore
-let a = CommandLine.arguments, touch = a.count > 4 ? a[4] == "touch" : true
+let a = CommandLine.arguments, touch = a.count > 4 ? a[4] != "clean" : true, shift: (Float, Float) = a.count > 4 && a[4] == "shift" ? (0.18, 0.14) : (0, 0)
 var st = Settings(); st.level = .init(rawValue: a.count > 3 ? a[3] : "balance")!; st.names = false
-let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru)!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), settings: st)
+let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.lm")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), settings: st)
+let lang: Lang = ProcessInfo.processInfo.environment["KLAVA_LANG"] == "en" ? .en : .ru   // язык, на котором печатают пальцы
 struct RNG: RandomNumberGenerator { var s: UInt64 = 42; mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s } }
 var g = RNG()
 func gauss() -> Float { let u = Double.random(in: 1e-9..<1, using: &g), v = Double.random(in: 0..<1, using: &g); return Float((-2 * log(u)).squareRoot() * cos(2 * .pi * v)) }
 func norm(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "ё", with: "е") }
 func press(_ ch: Character) -> (Character, Tap) {
-    guard let m = Keys.centers[.ru]![ch] else { return (ch, Tap(x: 9, y: 0)) }
+    guard let m = Keys.centers[lang]![ch] else { return (ch, Tap(x: 9, y: 0)) }
     if ch == "ъ" { return (ch, m) }
-    let t = Tap(x: min(0.999, max(0, m.x + gauss() * 0.25 / 11)), y: min(2.99, max(0, m.y + gauss() * 0.2))); return (Keys.nearest(t, .ru), t)
+    let t = Tap(x: min(0.999, max(0, m.x + (gauss() * 0.25 + shift.0) / (lang == .ru ? 11 : 10))), y: min(2.99, max(0, m.y + gauss() * 0.2 + shift.1))); return (Keys.nearest(t, lang), t)
 }
 func finger(_ w: String) -> (String, [Tap]) {
     var x = Array(w.replacingOccurrences(of: "ё", with: "е"))
@@ -26,6 +28,26 @@ func lcs(_ a: [String], _ b: [String]) -> [(Int, Int)] {
     var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
     for i in stride(from: a.count - 1, through: 0, by: -1) { for j in stride(from: b.count - 1, through: 0, by: -1) { d[i][j] = a[i] == b[j] ? d[i + 1][j + 1] + 1 : max(d[i + 1][j], d[i][j + 1]) } }
     var i = 0, j = 0, r: [(Int, Int)] = []; while i < a.count, j < b.count { if a[i] == b[j] { r.append((i, j)); i += 1; j += 1 } else if d[i + 1][j] >= d[i][j + 1] { i += 1 } else { j += 1 } }; return r
+}
+if a.count > 4, a[4] == "hyphen" {   // строка с пробелом вместо дефиса, табуляция, слово с дефисом; без табуляции дефис не нужен
+    var need = 0, ok = 0, clean = 0, bad = 0, notes: [String] = []
+    for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") {
+        let q = line.split(separator: "\t").map(String.init); var t = ""
+        for w in q[0].split(separator: " ") { let tail = w.reversed().prefix { !$0.isLetter }.reversed(); t += w.dropLast(tail.count); if let l = t.last, l.isLetter, let e = c.commit(t) { t = String(t.dropLast(e.delete)) + e.insert }; t += String(tail) + " " }
+        if q.count > 1 { need += 1; if t.lowercased().contains(q[1]) { ok += 1 } else { notes.append("НЕТ " + t) } }
+        else { clean += 1; if t.filter({ $0 == "-" }).count > q[0].filter({ $0 == "-" }).count { bad += 1; notes.append("ЗРЯ " + t) } }
+    }
+    print("дефис поставлен в \(ok) из \(need), лишний в \(bad) из \(clean)"); if a.count > 5 { print(notes.shuffled().prefix(40).joined(separator: "\n")) }; exit(0)
+}
+if a.count > 4, a[4] == "next" {   // подсказки: угадано ли слово до первой буквы и после двух букв (три варианта на полоске), верен ли серый хвост
+    var n = 0, zero = 0, two = 0, m = 0, g1 = 0, g2 = 0, shy = 0
+    for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") { var h = ""
+        for tok in line.split(separator: " ") { let w = norm(tok.trimmingCharacters(in: CharacterSet(charactersIn: ",.!?"))); if w.isEmpty { continue }
+            func hit(_ s: Suggestions) -> Bool { s.items.contains { norm($0.text) == w } }
+            n += 1; if hit(c.suggest(h, lang: .ru)) { zero += 1 }
+            if w.count > 2 { let s = c.suggest(h + w.prefix(2), lang: .ru); m += 1; if hit(s) { two += 1 }; if let x = s.ghost { g1 += 1; if norm(w.prefix(2) + x) == w { g2 += 1 } } else { shy += 1 } }
+            h += tok + " " } }
+    print(String(format: "подсказки: до первой буквы %.1f%%, после двух букв %.1f%%; серый хвост показан в %.1f%%, верен %.1f%%", 100 * Double(zero) / Double(n), 100 * Double(two) / Double(m), 100 * Double(g1) / Double(m), 100 * Double(g2) / Double(max(1, g1)))); exit(0)
 }
 var total = 0, typos = 0, left = 0, spoiled = 0, mended = 0, cWant = 0, cGot = 0, cRight = 0, worst = 0.0, spent = 0.0, calls = 0, notes: [String] = [], splitN = 0, splitOK = 0
 for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n") {
@@ -41,8 +63,8 @@ for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: 
     let got = words(t), al = lcs(truth.map(\.w), got.map(\.w)), ok = Set(al.map(\.0)); total += truth.count
     if typed.count == truth.count { for i in truth.indices { let wasOK = typed[i] == truth[i].w; if !wasOK { typos += 1; if ok.contains(i) { mended += 1 } else { left += 1; notes.append("\(truth[i].w):\(typed[i])") } } else if !ok.contains(i) { spoiled += 1; notes.append("ПОРЧА \(truth[i].w)") } } }
     cWant += truth.dropLast().filter(\.comma).count; cGot += got.dropLast().filter(\.comma).count; for (i, j) in al where truth[i].comma && got[j].comma { cRight += 1 }
-    if !touch { let q = truth.map(\.w); for i in stride(from: 1, to: q.count, by: 3) where !truth[i - 1].comma && !c.isKnown(q[i - 1] + q[i], .ru) { splitN += 1; let h = q[..<(i - 1)].joined(separator: " ") + (i > 1 ? " " : ""); if let e = c.commit(h + q[i - 1] + q[i]) { let r = String((h + q[i - 1] + q[i]).dropLast(e.delete)) + e.insert; if norm(r).replacingOccurrences(of: ",", with: "").hasSuffix(q[i - 1] + " " + q[i]) { splitOK += 1 } } } }
+    if !touch { let q = truth.map(\.w); for i in stride(from: 1, to: q.count, by: 3) where !truth[i - 1].comma && !c.isKnown(q[i - 1] + q[i], .ru) { splitN += 1; let h = q[..<(i - 1)].joined(separator: " ") + (i > 1 ? " " : ""); let was = splitOK; if let e = c.commit(h + q[i - 1] + q[i]) { let r = String((h + q[i - 1] + q[i]).dropLast(e.delete)) + e.insert; if norm(r).replacingOccurrences(of: ",", with: "").hasSuffix(q[i - 1] + " " + q[i]) { splitOK += 1 } }; if was == splitOK { notes.append("СЛИП " + q[i - 1] + "|" + q[i]) } } }
 }
 func pct(_ x: Int, _ y: Int) -> String { String(format: "%.1f%%", 100 * Double(x) / Double(max(1, y))) }
 print("\(st.level.rawValue) \(touch ? "пальцами" : "без ошибок"): слов \(total), с ошибкой набрано \(typos) (\(pct(typos, total))), исправлено \(pct(mended, typos)); испорчено верных \(pct(spoiled, total - typos)); итог с ошибкой \(pct(left + spoiled, total)); запятые: найдено \(pct(cRight, cWant)), верных \(pct(cRight, cGot))\(splitN > 0 ? "; слипшиеся \(pct(splitOK, splitN)) из \(splitN)" : ""); мс \(String(format: "%.2f макс %.1f", spent / Double(calls), worst))")
-if a.count > 5 { print(notes.shuffled(using: &g).prefix(70).joined(separator: " | ")) }
+if a.count > 5 { print(notes.shuffled(using: &g).prefix(150).joined(separator: " | ")) }

@@ -50,11 +50,11 @@ public enum Keys {
 /// Цены опечаток: сосед по клавиатуре дёшев, дальняя клавиша дорога; созвучные буквы тоже дёшевы.
 struct KeyCosts {
     let lang: Lang
-    var transposition: Float = 0.7
+    let transposition: Float = 0.5
     private let table: [Float], sound: [Float]          // sound: только созвучия, соседей оценивает место касания
     private var spatial: [Float]?
     private static let N = Lexicon.alphabetSize
-    static let base: Float = 0.3, slope: Float = 0.75
+    static let base: Float = 0.05, slope: Float = 0.75, edge: Float = 1.15
     private static var cache: [Lang: ([Float], [Float])] = [:]
     private static let lock = NSLock()
 
@@ -96,8 +96,8 @@ struct KeyCosts {
         let a = typed[j]; if a == c { return 0 }
         let v: Float
         if let s = spatial { v = min(s[j * KeyCosts.N + Int(c)], sound[Int(a) * KeyCosts.N + Int(c)]) } else { v = table[Int(a) * KeyCosts.N + Int(c)] }
-        return j == 0 ? v + 0.25 : v
+        return j == 0 ? v + (spatial == nil ? 0.25 : 0) : v
     }
-    @inline(__always) func omission(_ c: UInt8, after p: UInt8, first: Bool) -> Float { c == p ? 0.5 : first ? 1.3 : 1 }
-    @inline(__always) func extra(_ typed: [UInt8], _ j: Int) -> Float { j > 0 && typed[j] == typed[j - 1] ? 0.4 : j == 0 ? 1.3 : 1 }
+    @inline(__always) func omission(_ c: UInt8, after p: UInt8, first: Bool) -> Float { c == p ? 0.5 : first ? KeyCosts.edge : 1 }
+    @inline(__always) func extra(_ typed: [UInt8], _ j: Int) -> Float { j > 0 && typed[j] == typed[j - 1] ? 0.4 : j == 0 ? KeyCosts.edge : 1 }
 }

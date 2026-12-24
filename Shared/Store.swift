@@ -55,6 +55,6 @@ enum Store {
     private static func resource(_ name: String) -> [String] {
         [Bundle.main.bundleURL.appendingPathComponent(name), Bundle.main.builtInPlugInsURL?.appendingPathComponent("KlavaKeyboard.appex/\(name)")].compactMap { $0?.path }
     }
-    static func dictionary(_ l: Lang) -> Lexicon? { for p in resource(l.rawValue + ".klx") { if let x = Lexicon(path: p, lang: l) { return x } }; return nil }
+    static func dictionary(_ l: Lang) -> Lexicon? { for p in resource(l.rawValue + ".klx") { if let x = Lexicon(path: p, lang: l, grams: String(p.dropLast(3)) + "lm") { return x } }; return nil }
     static func commas() -> Commas? { for p in resource("commas.bin") { if let x = Commas(path: p) { return x } }; return nil }
 }

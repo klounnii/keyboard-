@@ -5,7 +5,9 @@
 - `Core` — логика и тесты, работает и на Linux: `cd Core && swift test`
 - `Shared`, `Keyboard`, `App` — вид, расширение клавиатуры, приложение
 - `Resources` — словари, собираются `tools/count_corpus.py` и `tools/build_dict.py`
-- `Resources/commas.bin` — модель запятых, обучается `tools/train_commas.cpp`; качество меряет `klava-eval`
+- `Resources/ru.lm` — какие слова идут друг за другом (пары и тройки из диалогов), обучается `tools/train_lm.cpp`. Собирается под конкретный `ru.klx`: пересобрал словарь — пересобери и модель
+- `Resources/commas.bin` — модель запятых, обучается `tools/train_commas.cpp`
+- Качество меряет `klava-eval`: `cd Core && swift run -c release klava-eval ../Resources фразы.txt balance touch`
 - IPA без подписи собирает GitHub Actions (`tools/make_ipa.sh`), ставить через AltStore или Sideloadly
 
-Данные: wordfreq (CC BY-SA 4.0), OpenCorpora через pymorphy3 (CC BY-SA 3.0), ParaCrawl en-ru (CC0), SCOWL.
+Данные: wordfreq (CC BY-SA 4.0), OpenCorpora через pymorphy3 (CC BY-SA 3.0), ParaCrawl en-ru (CC0), Koziev/NLP_Datasets — диалоги (CC0), SCOWL.

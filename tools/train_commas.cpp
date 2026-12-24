@@ -1,5 +1,5 @@
 // Обучает модель запятых для клавиатуры: логистическая регрессия на хешированных признаках промежутка между словами.
-// g++ -O3 -march=native -pthread; train_commas words.txt out.bin passes shard...
+// g++ -O3 -march=native -pthread; train_commas words.txt out.bin passes shard...   (d:файл означает реплики диалогов: берём все, качество меряем на них)
 // words.txt: «слово категория» (1 сказуемое, 2 инфинитив). Признаки повторены в Core/Sources/KlavaCore/Commas.swift.
 #include <cstdio>
 #include <cstdint>
@@ -13,7 +13,10 @@
 #include <algorithm>
 #include <random>
 using namespace std; typedef uint32_t u32;
-const u32 BITS = 20, N = 1u << BITS;
+#ifndef BITS_
+#define BITS_ 20
+#endif
+const u32 BITS = BITS_, N = 1u << BITS;
 unordered_map<u32, uint8_t> cat;
 struct W { u32 h, s; uint8_t c; };           // хеш слова, хеш окончания, категория
 struct G { W w; uint8_t brk; };               // brk перед словом: 0 пробел, 1 запятая, 2 граница
@@ -48,8 +51,8 @@ static int feats(const vector<G>& t, int i, bool look, u32* f) {
 }
 static const char* informal[] = {" я ", " ты ", " мне ", " тебя ", " тебе ", " меня ", "ривет", "пасибо", "авай", " думаю", " знаю", " хочу", " завтра", " сегодня", "Я ", "Ты "};
 static int weight(const string& s) { int c = 0; for (auto p : informal) c += s.find(p) != string::npos; return c >= 2 ? 3 : c; }
-static bool good(const string& s) {
-  if (s.size() < 24 || s.size() > 1200) return false; char e = s.back(); if (!strchr(".!?", e)) return false; if (s.find("http") != string::npos || s.find("::") != string::npos || s.find('&') != string::npos) return false;
+static bool good(const string& s, bool talk) {
+  if (talk) { if (s.size() < 10 || s.find("http") != string::npos) return false; } else if (s.size() < 24 || s.size() > 1200) return false; char e = s.back(); if (!talk && !strchr(".!?", e)) return false; if (s.find("http") != string::npos || s.find("::") != string::npos || s.find('&') != string::npos) return false;
   int cy = 0, la = 0, cm = 0, wd = 1; for (unsigned char c : s) { if (c == 0xD0 || c == 0xD1) cy++; else if (isalnum(c)) la++; else if (c == ',') cm++; else if (c == ' ') wd++; } return cy > la * 8 && cm * 4 <= wd;
 }
 static u32 lineHash(const string& s) { u32 h = 7; for (unsigned char c : s) h = (h ^ c) * 16777619u; return h ^ h >> 13; }
@@ -59,8 +62,8 @@ int main(int ac, char** av) {
   for (int m = 0; m < 2; m++) { wt[m].assign(N, 0); g2[m].assign(N, 1e-3f); }
   int passes = atoi(av[3]); vector<string> shards(av + 4, av + ac); vector<vector<Ev>> ev[2]; ev[0].resize(shards.size()); ev[1].resize(shards.size());
   for (int p = 0; p <= passes; p++) { vector<thread> th; for (size_t q = 0; q < shards.size(); q++) th.emplace_back([&, q, p] {
-      ifstream f(shards[q]); string s; vector<G> t; u32 x[40]; long n = 0;
-      while (getline(f, s)) { while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back(); if (!good(s)) continue; int w = weight(s); u32 h = lineHash(s); bool held = h % 60 == 0; if (held != (p == passes)) continue; if (!held && w == 0 && h % 3) continue; if (held && w < 2) continue;
+      bool talk = shards[q].rfind("d:", 0) == 0; ifstream f(talk ? shards[q].substr(2) : shards[q]); string s; vector<G> t; u32 x[40]; long n = 0;
+      while (getline(f, s)) { while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back(); if (!good(s, talk)) continue; int w = talk ? 2 : weight(s); u32 h = lineHash(s); bool held = h % 60 == 0; if (held != (p == passes)) continue; if (!held && w == 0 && h % 3) continue; if (held && !talk) continue;
         tokenize(s, t); n++; float lr = 0.12f * (w == 0 ? 0.6f : w == 1 ? 1.f : 1.6f) / (1 + p);
         for (int i = 1; i < (int)t.size(); i++) { if (t[i].brk == 2 || t[i].w.h == 1 || t[i-1].w.h == 1) continue; bool y = t[i].brk == 1;
           for (int m = 0; m < 2; m++) { int k = feats(t, i, m, x); float z = 0; for (int j = 0; j < k; j++) z += wt[m][x[j]]; float pr = 1 / (1 + expf(-z)); if (held) { ev[m][q].push_back({z, y}); continue; }
