@@ -76,7 +76,8 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     private func theme() {
         let s = KeyStyle(dark: settings.theme == .dark || (settings.theme == .system && systemDark)); keys.style = s; strip.style = s; tintColor = s.text
-        backgroundColor = settings.theme == .system || s.dark == systemDark ? .clear : s.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
+        keys.backgroundColor = s.touchable; strip.backgroundColor = s.touchable
+        backgroundColor = settings.theme == .system || s.dark == systemDark ? s.touchable : s.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
         refresh()
     }
     private var smart: Bool { !raw && corrector != nil && !settings.paused }

@@ -15,6 +15,9 @@ struct KeyStyle {
     var text: UIColor { dark ? .white : .black }
     var shadow: UIColor { dark ? UIColor(white: 0, alpha: KeyStyle.modern ? 0 : 0.35) : KeyStyle.modern ? UIColor(white: 0, alpha: 0.12) : UIColor(red: 0.537, green: 0.541, blue: 0.553, alpha: 1) }
     var radius: CGFloat { KeyStyle.modern ? 8.5 : 5 }
+    /// Почти невидимая заливка в цвет системной подложки. Касания по полностью прозрачным местам iOS расширению не отдаёт:
+    /// с фоном .clear пропадало каждое нажатие, попавшее между клавишами.
+    var touchable: UIColor { dark ? UIColor(white: 0.17, alpha: 0.02) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 0.02) }
 }
 
 final class KeyCap: UIView {
@@ -81,10 +84,10 @@ final class PopupView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func show(_ opts: [String], over key: CGRect, in bounds: CGRect, style: KeyStyle) {
+        let many = opts.count > 1, leftward = key.midX > bounds.midX, opts = leftward ? opts.reversed() : opts
         options = opts; labels.forEach { $0.removeFromSuperview() }; labels = []; cellFrames = []
-        let many = opts.count > 1, cell = max(key.width + (many ? 4 : 0), many ? 36 : 0), pad: CGFloat = many ? 8 : 13
+        let cell = max(key.width + (many ? 4 : 0), many ? 36 : 0), pad: CGFloat = many ? 8 : 13
         let headH = min(key.height + 11, key.minY + PopupView.room - 2), width = many ? cell * CGFloat(opts.count) + pad * 2 : key.width + pad * 2
-        let leftward = key.midX > bounds.midX
         var x = many ? (leftward ? key.maxX - width + pad : key.minX - pad) : key.midX - width / 2
         x = min(max(1, x), bounds.width - width - 1)
         head = CGRect(x: x, y: max(-PopupView.room, key.minY - headH - 9), width: width, height: headH)
@@ -114,7 +117,7 @@ final class PopupView: UIView {
             addSubview(t); labels.append(t); cellFrames.append(f)
         }
         mark.isHidden = !many
-        if many { select(cellFrames.enumerated().min { abs($0.element.midX - key.midX) < abs($1.element.midX - key.midX) }!.offset, style) }
+        if many { select(leftward ? opts.count - 1 : 0, style) }   // первый вариант всегда под пальцем
         isHidden = false
     }
     func track(_ x: CGFloat, _ style: KeyStyle) { if options.count > 1, let i = cellFrames.enumerated().min(by: { abs($0.element.midX - x) < abs($1.element.midX - x) })?.offset { select(i, style) } }
@@ -147,7 +150,7 @@ final class KeyboardView: UIView {
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuild() } } }
     private(set) var caps: [KeyCap] = []
     let popup = PopupView()
-    private var active: UITouch?, current: KeyCap?, startX: CGFloat = 0, cursorX: CGFloat = 0
+    private var active: UITouch?, current: KeyCap?, start = CGPoint.zero, downAt: TimeInterval = 0, cursorX: CGFloat = 0
     private var timer: Timer?, holdTimer: Timer?, trackpad = false, consumed = false, repeats = 0
     private var lastShift: TimeInterval = 0
 
@@ -256,10 +259,11 @@ final class KeyboardView: UIView {
     override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: 0, dy: 0).contains(p) }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches {
-            if active != nil { finish() }              // быстрый набор двумя пальцами: предыдущая клавиша засчитывается
+        for t in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+            if active != nil { finish(at: t.timestamp) }              // быстрый набор двумя пальцами: предыдущая клавиша засчитывается
+            layoutIfNeeded()                           // она могла сменить страницу или язык, а новые клавиши ещё не расставлены
             let p = t.location(in: self); guard let c = cap(at: p) else { continue }
-            active = t; current = c; startX = p.x; cursorX = p.x; consumed = false; trackpad = false; tapPoint = p
+            active = t; current = c; start = p; downAt = t.timestamp; cursorX = p.x; consumed = false; trackpad = false; tapPoint = p
             delegate?.touchDown(c.kind); highlight(c, true)
             switch c.kind {
             case .shift:
@@ -297,14 +301,25 @@ final class KeyboardView: UIView {
             return
         }
         if popup.options.count > 1, !popup.isHidden { popup.track(p.x, style); return }
-        if !consumed, current?.kind == .space, abs(p.x - startX) > 32 { consumed = true; holdTimer?.invalidate(); delegate?.swipeSpace(); return }
+        if !consumed, current?.kind == .space, abs(p.x - start.x) > 32 { consumed = true; holdTimer?.invalidate(); delegate?.swipeSpace(); return }
         guard !consumed, let c = cap(at: p), c !== current else { tapPoint = p; return }
         if case .char = c.kind, case .char? = current?.kind { holdTimer?.invalidate(); highlight(current, false); current = c; highlight(c, true) }
         tapPoint = p
     }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = active, touches.contains(t) { finish() } }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = active, touches.contains(t) { consumed = true; finish() } }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = active, touches.contains(t) { finish(at: t.timestamp) } }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = active, touches.contains(t) else { return }
+        // Система отобрала касание. Палец стоял на месте — это было нажатие, буква не должна пропасть; уехал — это был жест.
+        let p = t.location(in: self), moved = hypot(p.x - start.x, p.y - start.y) > 12
+        switch current?.kind { case .char, .space: if moved { consumed = true }; default: consumed = true }
+        finish(at: t.timestamp)
+    }
 
+    /// at — когда палец убрали на самом деле. Если телефон подтормозил, удержание могло сработать на обычном коротком нажатии: отменяем его.
+    private func finish(at end: TimeInterval) {
+        if end - downAt < 0.3 { if trackpad { consumed = false }; if popup.options.count > 1 { popup.isHidden = true } }
+        finish()
+    }
     private func finish() {
         timer?.invalidate(); holdTimer?.invalidate(); active = nil
         let c = current; current = nil
@@ -322,7 +337,7 @@ final class KeyboardView: UIView {
     func cancel() { timer?.invalidate(); holdTimer?.invalidate(); consumed = true; if active != nil { finish() } }
 
     static func alternates(_ s: String, _ up: Bool) -> [String] {
-        let m: [String: String] = ["е": "её", "ь": "ьъ", "и": "иі", "г": "гґ", "a": "aàáâäæãå", "e": "eèéêë", "i": "iîïíì", "o": "oôöòóœø", "u": "uûüùú", "c": "cçć", "n": "nñń", "s": "sßś", "y": "yÿ", "l": "lł", "z": "zžź",
+        let m: [String: String] = ["е": "её", "ь": "ъь", "и": "иі", "г": "гґ", "a": "aàáâäæãå", "e": "eèéêë", "i": "iîïíì", "o": "oôöòóœø", "u": "uûüùú", "c": "cçć", "n": "nñń", "s": "sßś", "y": "yÿ", "l": "lł", "z": "zžź",
                                    "-": "-–—•", "/": "/\\", "₽": "₽$€£¥₴₸", "&": "&§", "\"": "\"«»„“”", ".": ".…", "?": "?¿", "!": "!¡", "'": "'’‘`", "%": "%‰", "=": "=≠≈", "0": "0°"]
         guard let a = m[s] else { return [] }
         return a.map { up ? String($0).uppercased() : String($0) }

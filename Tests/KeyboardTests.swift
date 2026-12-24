@@ -58,6 +58,20 @@ final class KeyboardTests: XCTestCase {
         brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
         for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThan(h.height, 44, s); XCTAssertGreaterThanOrEqual(h.minY, -Brain.stripHeight, s); XCTAssertGreaterThanOrEqual(h.minX, 0, s); XCTAssertLessThanOrEqual(h.maxX, brain.bounds.width, s) }
     }
+    /// iOS не отдаёт расширению касания по прозрачным местам: заливка нужна во всех темах, иначе промежутки между клавишами мертвы.
+    func testGapsBetweenKeysAreTouchable() {
+        for t in [Settings.Theme.system, .light, .dark] { for dark in [false, true] {
+            var s = brain.settings; s.theme = t; brain.settings = s; brain.systemDark = dark
+            for v in [brain!, brain.keys, brain.strip] as [UIView] { XCTAssertGreaterThan(v.backgroundColor?.cgColor.alpha ?? 0, 0.015, "\(t) \(dark) \(v)") }
+        } }
+    }
+    /// Долгое нажатие само по себе не меняет букву: первый вариант под пальцем.
+    func testHoldKeepsTheLetter() {
+        brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
+        for l in [Lang.ru, .en] { brain.keys.lang = l; brain.keys.layoutIfNeeded()
+            for c in brain.keys.caps { guard case .char(let s) = c.kind, s != "ь" else { continue }; let a = KeyboardView.alternates(s, false); guard a.count > 1 else { continue }
+                brain.keys.popup.show(a, over: c.frame, in: brain.keys.bounds, style: brain.keys.style); XCTAssertEqual(brain.keys.popup.value, s) } }
+    }
     func testAnimationWithoutSpace() { let v = EffectView(frame: .zero); var done = false; for e in Settings.Effect.allCases { var s = Settings(); s.effect = e; done = false; v.play("слово", from: "слво", s, base: .black) { done = true }; XCTAssertTrue(done) } }
 
     // MARK: переводчик

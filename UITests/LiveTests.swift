@@ -65,6 +65,17 @@ final class LiveTests: XCTestCase {
         if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
     }
 
+    /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
+    private func gaps() {
+        func at(_ x: CGFloat, _ y: CGFloat) { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
+        let was = text.count; var taps = 0
+        for (a, b, under) in [("п", "р", "и"), ("в", "а", "с"), ("о", "л", "ь"), ("е", "н", "п")] {
+            let l = key(a).frame, r = key(b).frame, d = key(under).frame, x = (l.maxX + r.minX) / 2, y = (l.maxY + d.minY) / 2
+            at(x, l.midY); at(l.midX, y); at(x, y); taps += 3
+        }
+        sleep(1); shot("gaps"); print("LIVE между клавишами:", text.count - was, "из", taps); XCTAssertEqual(text.count - was, taps, "нажатия между клавишами теряются")
+    }
+
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()
@@ -79,8 +90,9 @@ final class LiveTests: XCTestCase {
 
         type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
         type("какдела "); expect("привет, как дела "); shot("split")
-        type("что то случилось "); expect("привет, как дела что-то случилось "); shot("hyphen")
+        type("что то случилось "); expect("привет, как дела, что-то случилось "); shot("hyphen")
         translate()
+        gaps()
         let sp = key("Пробел")
         sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")
