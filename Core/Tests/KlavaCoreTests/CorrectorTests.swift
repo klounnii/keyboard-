@@ -4,9 +4,10 @@ import XCTest
 final class CorrectorTests: XCTestCase {
     static let res = ProcessInfo.processInfo.environment["KLAVA_RES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources").standardized.path
     static let ru = Lexicon(path: res + "/ru.klx", lang: .ru, grams: res + "/ru.grams")!, en = Lexicon(path: res + "/en.klx", lang: .en)!
+    static let slang = Slang(path: res + "/slang.bin")!
     static let commas = Commas(path: res + "/commas.bin")!, tsya = Commas(path: res + "/tsya.bin")!
     var c: Corrector!
-    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas, tsya: Self.tsya) }
+    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas, tsya: Self.tsya, slang: Self.slang) }
 
     /// Печатает текст посимвольно, как это делает клавиатура.
     func type(_ s: String) -> String {
@@ -64,6 +65,17 @@ final class CorrectorTests: XCTestCase {
     func testOldSettingsSwitchToLowercaseOnce() {
         XCTAssertFalse(Settings(json: Data(#"{"sentence":true,"hue":0.3}"#.utf8)).sentence)
         var s = Settings(); s.sentence = true; XCTAssertTrue(Settings(json: s.json).sentence)
+    }
+    func testSlangAndSwearingStay() {
+        for w in "пизже нахуй похуй ебать заебись хуйня пиздец блять ахуенно охуенно долбаеб ебаный анимешник рандомное кулстори вайбик кринжуля имба пикрил капчую прив чото стримит нищеброд азхахах приветтттт нееееет чел зашквар байтишь ору сасный пиздато пздц схуяли дохуя уебан хуесос мудила".split(separator: " ").map(String.init) { check(w, w) }
+        check("прмвет", "привет"); check("рабоать", "работать"); check("сдклать", "сделать")   // а опечатки чиним как раньше
+    }
+    func testInsistedWordIsRemembered() {
+        let w = "кружулькин", s = c.commit("прмвет"); XCTAssertEqual(s?.shown, "привет")
+        c.erasing("ну привет "); XCTAssertNil(c.commit("ну прмвет")); XCTAssertTrue(c.isKnown("прмвет", .ru)); c.memory = Memory()   // стёрли замену и набрали так же
+        c.erasing("ну "); XCTAssertNotNil(c.commit("ну прмвет"))
+        c.memory.learn(word: w, after: nil); XCTAssertFalse(c.isKnown(w, .ru)); c.memory.learn(word: w, after: nil); XCTAssertTrue(c.isKnown(w, .ru))   // со второго раза слово своё
+        c.memory.accept("Залипуха"); XCTAssertTrue(c.isKnown("залипуха", .ru)); XCTAssertTrue(c.suggest("залип", lang: .ru).items.contains { $0.text == "залипуха" })
     }
     func testChatCommas() {
         for t in ["привет, как дела", "слушай, а ты где", "я думаю, что он не прав", "не знаю, что делать", "если хочешь, приходи", "когда освободишься, позвони мне", "кстати, я купил новый телефон", "мам, я скоро буду",

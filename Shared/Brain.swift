@@ -47,7 +47,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
-        if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin")) }
+        if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
         keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
         reload(); apply()
@@ -148,15 +148,16 @@ final class Brain: UIView, KeyboardViewDelegate {
         for _ in 0..<e.delete { t.deleteBackward() }
         t.insert(e.insert); last = (e, sep)
         let loud = e.fixes.contains { ![.sentence, .commas, .yo, .names].contains($0) }
+        if !e.fixes.contains(where: Corrector.rewrites.contains) { learn(t.before, count: false) }   // слово не меняли: оно такое, как набрал человек
         dirty += 1; stats.add { $0.fixes += 1; $0.words += 1; if e.fixes.contains(.shortcut) { $0.saved += max(0, e.shown.count - e.original.count) } }
         strip.celebrate(e.shown, from: e.original, settings); if loud { sound.playFix() }
         if let l = e.switchTo { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang"); keys.announceLanguage() }
         return true
     }
-    private func learn(_ before: String) {
+    private func learn(_ before: String, count: Bool = true) {
         guard !settings.eco, let c = corrector else { return }
         let w = before.split { !($0.isLetter || $0 == "-") }.suffix(2).map(String.init); guard let x = w.last, before.hasSuffix(x), x.count > 1, Corrector.script(x) != nil else { return }
-        c.memory.learn(word: x, after: w.count > 1 ? w[0] : nil); dirty += 1; stats.add { $0.words += 1 }
+        c.memory.learn(word: x, after: w.count > 1 ? w[0] : nil); dirty += 1; if count { stats.add { $0.words += 1 } }
         if dirty > 25 { persist() }
     }
 
@@ -224,7 +225,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         guard let t = input, let l = last, t.before.hasSuffix(l.edit.insert + l.sep) else { last = nil; return }
         for _ in 0..<(l.edit.insert.count + l.sep.count) { t.deleteBackward() }
         t.insert(l.edit.removed + (keepSeparator ? l.sep : "")); last = nil; taps = []
-        memory.reject(l.edit.keys); dirty += 1; stats.add { $0.undone += 1 }
+        memory.reject(l.edit.keys); if l.edit.fixes.contains(where: Corrector.rewrites.contains) { memory.accept(l.edit.original) }; dirty += 1; stats.add { $0.undone += 1 }
         if let s = l.edit.switchTo { keys.lang = s.other }
         updateShift(); refresh()
     }
@@ -263,7 +264,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         switch a {
         case .undo: undo(keepSeparator: true)
         case .typed:   // оставить как набрано
-            memory.reject([suggestions.typed.lowercased()]); dirty += 1; t.insert(" "); autoSpace = true; taps = []; last = nil; updateShift(); refresh()
+            memory.reject([suggestions.typed.lowercased()]); memory.accept(suggestions.typed); dirty += 1; t.insert(" "); autoSpace = true; taps = []; last = nil; updateShift(); refresh()
         case .item(let i):
             guard suggestions.items.indices.contains(i) else { return }; let s = suggestions.items[i]
             if s.fix { closeWord(sep: " "); t.insert(" ") } else {

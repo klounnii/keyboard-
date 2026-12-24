@@ -42,6 +42,15 @@ final class KeyboardTests: XCTestCase {
         for _ in 0..<20 { brain.press(.backspace, repeated: false) }; type("скажи что "); XCTAssertEqual(field.before, "скажи, что ", "стёрли всё и пишут другое"); field.before = ""; type("знаю что "); XCTAssertEqual(field.before, "знаю, что ")
     }
     func testLayoutSwitchesKeyboard() { brain.keys.lang = .en; type("ghbdtn "); XCTAssertEqual(field.before, "привет "); XCTAssertEqual(brain.keys.lang, .ru) }
+    /// Стёр замену, набрал так же: слово остаётся и запоминается.
+    func testErasedFixIsNotRepeated() {
+        type("прмвет как "); XCTAssertEqual(field.before, "привет, как "); while !field.before.isEmpty { brain.press(.backspace, repeated: false) }
+        type("прмвет "); XCTAssertEqual(field.before, "прмвет "); XCTAssertTrue(brain.corrector!.isKnown("прмвет", .ru))
+    }
+    func testSlangIsLearned() {
+        XCTAssertNotNil(brain.corrector?.slang); type("анимешник пизже нахуй "); XCTAssertEqual(field.before.replacingOccurrences(of: ",", with: ""), "анимешник пизже нахуй ")
+        field.before = ""; type("жмыхнулся "); type("жмыхнулся "); XCTAssertGreaterThan(brain.memory.words["жмыхнулся"] ?? 0, 1)
+    }
     func testDoubleShiftUndo() { type("поехалиии"); brain.key("!", tap: nil); XCTAssertEqual(field.before, "поехали!"); brain.doubleShift(); XCTAssertEqual(field.before, "поехалиии!"); type(" поехалиии "); XCTAssertEqual(field.before, "поехалиии! поехалиии ") }
     func testBackspaceUndo() { type("прмвет "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "прмвет") }
     func testBackspaceIsPlainAfterComma() { type("думаю что "); XCTAssertEqual(field.before, "думаю, что "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "думаю, что") }

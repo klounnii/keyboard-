@@ -57,5 +57,6 @@ enum Store {
     }
     static func dictionary(_ l: Lang) -> Lexicon? { for p in resource(l.rawValue + ".klx") { if let x = Lexicon(path: p, lang: l, grams: String(p.dropLast(3)) + "grams") { return x } }; return nil }
     static func emoji() -> [UInt8]? { for p in resource("emoji.txt") { if let x = FileManager.default.contents(atPath: p) { return [UInt8](x) } }; return nil }
+    static func slang() -> Slang? { for p in resource("slang.bin") { if let x = Slang(path: p) { return x } }; return nil }
     static func commas(_ name: String = "commas.bin") -> Commas? { for p in resource(name) { if let x = Commas(path: p) { return x } }; return nil }
 }

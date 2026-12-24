@@ -92,6 +92,11 @@ public struct Memory: Codable, Equatable, Sendable {
         Memory.bump(&words, w, limit: 4000)
         if let p = prev?.lowercased() { Memory.bump(&pairs, p + " " + w, limit: 6000) }
     }
+    /// Человек настоял на своём написании: с этого раза слово его, и оно попадёт в подсказки.
+    public mutating func accept(_ word: String) {
+        let w = word.lowercased(); guard w.count > 1, w.count <= 28 else { return }
+        if (words[w] ?? 0) < 3 { words[w] = 2; Memory.bump(&words, w, limit: 4000) }
+    }
     public mutating func reject(_ keys: [String]) { for k in keys { Memory.bump(&rejected, k, limit: 2000) } }
 }
 

@@ -6,7 +6,7 @@ import Foundation
 import KlavaCore
 let a = CommandLine.arguments, touch = a.count > 4 ? a[4] != "clean" : true, shift: (Float, Float) = a.count > 4 && a[4] == "shift" ? (0.18, 0.14) : (0, 0)
 var st = Settings(); st.level = .init(rawValue: a.count > 3 ? a[3] : "balance")!; st.names = false
-let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.grams")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), tsya: Commas(path: a[1] + "/tsya.bin"), settings: st)
+let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.grams")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), tsya: Commas(path: a[1] + "/tsya.bin"), slang: Slang(path: a[1] + "/slang.bin"), settings: st)
 let lang: Lang = ProcessInfo.processInfo.environment["KLAVA_LANG"] == "en" ? .en : .ru   // язык, на котором печатают пальцы
 struct RNG: RandomNumberGenerator { var s: UInt64 = 42; mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s } }
 var g = RNG()
@@ -39,6 +39,10 @@ if a.count > 4, a[4] == "hyphen" {   // строка с пробелом вме�
         else { clean += 1; if t.filter({ $0 == "-" }).count > q[0].filter({ $0 == "-" }).count { bad += 1; notes.append("ЗРЯ " + t) } }
     }
     print("дефис поставлен в \(ok) из \(need), лишний в \(bad) из \(clean)"); if a.count > 5 { print(notes.shuffled().prefix(40).joined(separator: "\n")) }; exit(0)
+}
+if a.count > 4, a[4] == "fix" {   // слово на строке: знает ли его клавиатура и на что меняет
+    for w in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n").map(String.init) { let e = c.commit(w, keepLower: true); print(w, c.isKnown(w, .ru) ? 1 : 0, e.map { String(w.dropLast($0.delete)) + $0.insert } ?? "=", separator: "\t") }
+    exit(0)
 }
 if a.count > 4, a[4] == "next" {   // подсказки: угадано ли слово до первой буквы и после двух букв (три варианта на полоске), верен ли серый хвост
     var n = 0, zero = 0, two = 0, m = 0, g1 = 0, g2 = 0, shy = 0
