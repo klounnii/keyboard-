@@ -1,6 +1,6 @@
 """Собирает бинарный словарь клавиатуры. usage: build_dict.py ru|en out.klx data_dir
 Источники: wordfreq (частоты), OpenCorpora через pymorphy3 (формы, имена, ё), ParaCrawl en-ru (пары слов).
-Для русского частоты наполовину из живых диалогов (uni_*.pkl: слово → сколько раз), пары и тройки слов лежат отдельно в ru.lm."""
+Для русского частоты наполовину из живых диалогов (uni_*.pkl: слово → сколько раз), пары и тройки слов лежат отдельно в ru.grams."""
 import sys, re, math, pickle, glob, struct, zlib
 from collections import defaultdict
 import numpy as np, wordfreq
@@ -131,7 +131,7 @@ fl = np.array([entries[w][1] for w in words], "u1"); yo = np.array([entries[w][2
 
 tot = Counter()
 for (a, b), c in bi.items(): tot[a] += c
-LIMIT = 0 if lang == "ru" else 220000       # русские пары в ru.lm
+LIMIT = 0 if lang == "ru" else 220000       # русские пары в ru.grams
 pairs = [(c, a, b) for (a, b), c in bi.items() if a in idx and b in idx and c >= 5 and a != b]
 pairs.sort(reverse=True); pairs = pairs[:LIMIT]
 rows = defaultdict(list)

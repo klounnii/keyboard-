@@ -6,7 +6,7 @@ import Foundation
 import KlavaCore
 let a = CommandLine.arguments, touch = a.count > 4 ? a[4] != "clean" : true, shift: (Float, Float) = a.count > 4 && a[4] == "shift" ? (0.18, 0.14) : (0, 0)
 var st = Settings(); st.level = .init(rawValue: a.count > 3 ? a[3] : "balance")!; st.names = false
-let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.lm")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), tsya: Commas(path: a[1] + "/tsya.bin"), settings: st)
+let c = Corrector(ru: Lexicon(path: a[1] + "/ru.klx", lang: .ru, grams: a[1] + "/ru.grams")!, en: Lexicon(path: a[1] + "/en.klx", lang: .en)!, commas: Commas(path: a[1] + "/commas.bin"), tsya: Commas(path: a[1] + "/tsya.bin"), settings: st)
 let lang: Lang = ProcessInfo.processInfo.environment["KLAVA_LANG"] == "en" ? .en : .ru   // язык, на котором печатают пальцы
 struct RNG: RandomNumberGenerator { var s: UInt64 = 42; mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s } }
 var g = RNG()

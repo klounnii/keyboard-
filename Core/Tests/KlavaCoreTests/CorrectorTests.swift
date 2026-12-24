@@ -3,7 +3,7 @@ import XCTest
 
 final class CorrectorTests: XCTestCase {
     static let res = ProcessInfo.processInfo.environment["KLAVA_RES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources").standardized.path
-    static let ru = Lexicon(path: res + "/ru.klx", lang: .ru, grams: res + "/ru.lm")!, en = Lexicon(path: res + "/en.klx", lang: .en)!
+    static let ru = Lexicon(path: res + "/ru.klx", lang: .ru, grams: res + "/ru.grams")!, en = Lexicon(path: res + "/en.klx", lang: .en)!
     static let commas = Commas(path: res + "/commas.bin")!, tsya = Commas(path: res + "/tsya.bin")!
     var c: Corrector!
     override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas, tsya: Self.tsya) }
@@ -113,8 +113,8 @@ final class CorrectorTests: XCTestCase {
         XCTAssertEqual(c.suggest("Живу в Моск", lang: .ru).ghost, "ве")
     }
     func testGramsMatchDictionary() {
-        XCTAssertEqual(Self.ru.grams?.words, Self.ru.count, "ru.lm собран не с этим словарём: запусти tools/train_lm.cpp заново")
-        XCTAssertNil(Grams(path: Self.res + "/ru.lm", words: Self.ru.count + 1)); XCTAssertNil(Grams(path: Self.res + "/ru.klx", words: Self.ru.count))
+        XCTAssertEqual(Self.ru.grams?.words, Self.ru.count, "ru.grams собран не с этим словарём: запусти tools/train_lm.cpp заново")
+        XCTAssertNil(Grams(path: Self.res + "/ru.grams", words: Self.ru.count + 1)); XCTAssertNil(Grams(path: Self.res + "/ru.klx", words: Self.ru.count))
         // вероятности после контекста не больше единицы, частое продолжение вероятнее редкого
         let a = Self.ru.find(Self.ru.encode("спокойной")!)!, b = Self.ru.find(Self.ru.encode("ночи")!)!, x = Self.ru.find(Self.ru.encode("стол")!)!
         XCTAssertGreaterThan(Self.ru.score(b, Near(a)), Self.ru.score(x, Near(a)) + 3)
