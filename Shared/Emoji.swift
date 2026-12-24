@@ -110,8 +110,8 @@ final class EmojiField: UIButton {
     func paint(_ s: KeyStyle) { tint = s.text; backgroundColor = UIColor(white: 1, alpha: s.dark ? 0.115 : 0.4); glass.tintColor = tint.withAlphaComponent(0.55); show(typed, typing: !caret.isHidden) }
     func show(_ s: String, typing: Bool) { typed = s; words.text = s.isEmpty ? "Поиск эмодзи" : s; words.textColor = tint.withAlphaComponent(s.isEmpty ? 0.55 : 1); caret.isHidden = !typing; setNeedsLayout() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let H = bounds.height; layer.cornerRadius = H / 2; glass.frame = CGRect(x: 16, y: 0, width: 24, height: H); words.frame = CGRect(x: 44, y: 0, width: max(0, bounds.width - 70), height: H)
-        caret.frame = CGRect(x: 44 + (typed.isEmpty ? -2 : min(words.frame.width, words.intrinsicContentSize.width) + 1), y: H / 2 - 10, width: 2, height: 20)
+        super.layoutSubviews(); let H = bounds.height; layer.cornerRadius = H / 2; glass.frame = CGRect(x: 9, y: 0, width: 24, height: H); words.frame = CGRect(x: 37, y: 0, width: max(0, bounds.width - 63), height: H)
+        caret.frame = CGRect(x: 37 + (typed.isEmpty ? -2 : min(words.frame.width, words.intrinsicContentSize.width) + 1), y: H / 2 - 10, width: 2, height: 20)
     }
 }
 
