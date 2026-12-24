@@ -106,8 +106,7 @@ final class LiveTests: XCTestCase {
     }
 
     /// Родное меню эмодзи: снимки и рамки, по ним сделано меню «Клавы».
-    func testAppleEmoji() throws {
-        continueAfterFailure = true
+    private func appleEmoji() {
         func frames(_ why: String) {
             guard let s = try? app.snapshot() else { return }; let H = s.frame.height; var left = 70
             func go(_ e: XCUIElementSnapshot, _ d: Int) { let f = e.frame
@@ -116,8 +115,6 @@ final class LiveTests: XCTestCase {
             s.children.dropFirst().forEach { go($0, 0) }
         }
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
-        guard openApp() else { return XCTFail("приложение не открылось") }
-        skipIntro(); if ours { print("LIVE эмодзи: открылась «Клава», родное меню не снять"); return }
         guard let e = find(app, ["Эмодзи", "эмодзи", "Emoji", "emoji", "Следующая клавиатура"], [.key, .button], wait: 4) else { return tree(app, "нет клавиши эмодзи") }
         press(e); sleep(3); shot("emoji-1"); frames("начало")
         let W = app.frame.width, H = app.frame.height
@@ -126,7 +123,8 @@ final class LiveTests: XCTestCase {
         for (i, x) in [0.25, 0.42, 0.58, 0.74].enumerated() { at(W * x, H - 88).tap(); sleep(2); shot("emoji-part-\(i)") }
         XCUIDevice.shared.appearance = .light; sleep(2); shot("emoji-light"); XCUIDevice.shared.appearance = .dark; sleep(1)
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("emoji-lying"); frames("лёжа"); XCUIDevice.shared.orientation = .portrait; sleep(2)
-        if let f = find(app, ["Поиск эмодзи", "Найти эмодзи", "Search Emoji", "Поиск"], [.searchField, .textField, .any], wait: 2) { press(f); sleep(2); shot("emoji-search"); frames("поиск") }
+        if let f = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : find(app, ["Поиск эмодзи", "Найти эмодзи", "Search Emoji"], [.any], wait: 2) { press(f); sleep(2); shot("emoji-search"); frames("поиск"); press(e); sleep(1) }
+        if let b = find(app, ["АБВ", "ABC", "Следующая клавиатура", "Русский"], [.key, .button], wait: 2) { press(b); sleep(2) }; shot("emoji-back")
     }
 
     func testRealKeyboard() throws {
@@ -134,6 +132,7 @@ final class LiveTests: XCTestCase {
         enableInSettings()
         guard openApp() else { return XCTFail("приложение не открылось") }
         skipIntro(); shot("start"); let apple = ours ? nil : place("Apple"), appleLying = ours ? nil : lying("Apple")
+        if !ours { appleEmoji(); if !key("й").waitForExistence(timeout: 2) { guard openApp() else { return XCTFail("приложение не открылось после эмодзи") } } }
         for _ in 0..<4 where !ours {
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
             press(g); sleep(3); skipIntro(); shot("globe")

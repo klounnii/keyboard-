@@ -7,6 +7,8 @@ enum KeyKind: Equatable { case char(String), shift, backspace, page(KeyboardView
 struct KeyStyle {
     var dark: Bool
     static let modern: Bool = { if #available(iOS 26, *) { return true }; return false }()
+    /// В iOS 27 родная клавиатура стоя на 7 pt ниже, а лёжа у неё крупнее клавиши.
+    static let latest: Bool = { if #available(iOS 27, *) { return true }; return false }()
     var key: UIColor { dark ? UIColor(white: 1, alpha: KeyStyle.modern ? 0.18 : 0.3) : .white }
     var special: UIColor { KeyStyle.modern ? key : dark ? UIColor(white: 1, alpha: 0.13) : UIColor(red: 0.671, green: 0.694, blue: 0.729, alpha: 1) }
     var pressed: UIColor { dark ? UIColor(white: 1, alpha: 0.42) : KeyStyle.modern ? UIColor(white: 0.82, alpha: 1) : .white }
@@ -162,9 +164,11 @@ final class KeyboardView: UIView {
     /// клавиша 43 pt, зазор 11, снизу 3 — дальше сразу начинается системная панель с глобусом.
     struct Grid { var pitch: CGFloat, gap: CGFloat, foot: CGFloat; var height: CGFloat { pitch * 4 - gap / 2 + foot } }
     static func grid(width: CGFloat, compact: Bool) -> Grid {
-        if compact { return KeyStyle.modern ? Grid(pitch: 35.33, gap: 8, foot: 4) : Grid(pitch: 40.5, gap: 7, foot: 3.5) }
+        if compact { return KeyStyle.latest ? Grid(pitch: 40, gap: 8, foot: 3) : KeyStyle.modern ? Grid(pitch: 35.33, gap: 8, foot: 4) : Grid(pitch: 40.5, gap: 7, foot: 3.5) }
         if width >= 700 { return Grid(pitch: 65, gap: 11, foot: 5.5) }
         guard KeyStyle.modern else { return Grid(pitch: width >= 410 ? 56.5 : 54, gap: 11, foot: 5.5) }
+        // iOS 27: последний ряд прижат к системной панели вплотную, ниже чужой клавиатуре места не дают
+        if KeyStyle.latest { return Grid(pitch: width >= 410 ? 56 : 54, gap: 11, foot: 0) }
         return width >= 410 ? Grid(pitch: 56, gap: 11, foot: 5) : Grid(pitch: 54, gap: 11, foot: 3)
     }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { grid(width: width, compact: compact).height }

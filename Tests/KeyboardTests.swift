@@ -90,11 +90,11 @@ final class KeyboardTests: XCTestCase {
         guard KeyStyle.modern else { throw XCTSkip("размеры новой клавиатуры, iOS 26") }
         brain.frame = CGRect(x: 0, y: 0, width: 390, height: Brain.height(width: 390, compact: false)); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
         let glass: CGFloat = 17   // столько стекла система сама рисует над чужой клавиатурой: измерено в симуляторе iOS 26
-        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY + glass) }   // от верха панели
+        func f(_ k: KeyKind) -> CGRect { let c = brain.keys.caps.first { $0.kind == k }!.frame; return c.offsetBy(dx: 0, dy: brain.keys.frame.minY + glass + (KeyStyle.latest ? 4 : 0)) }   // от верха панели
         let want: [(KeyKind, CGRect)] = [(.char("й"), CGRect(x: 6.6, y: 52, width: 28.7, height: 43)), (.char("ф"), CGRect(x: 6.6, y: 106, width: 28.7, height: 43)), (.shift, CGRect(x: 6.6, y: 160, width: 28.7, height: 43)),
             (.page(.numbers), CGRect(x: 6.6, y: 214, width: 41.7, height: 43)), (.emoji, CGRect(x: 54.4, y: 214, width: 42, height: 43)), (.space, CGRect(x: 102.4, y: 214, width: 185.3, height: 43)), (.enter, CGRect(x: 293.7, y: 214, width: 90, height: 43))]
         for (k, w) in want { let r = f(k); for (a, b) in [(r.minX, w.minX), (r.minY, w.minY), (r.width, w.width), (r.height, w.height)] { XCTAssertEqual(a, b, accuracy: 0.35, "\(k) \(r)") } }
-        XCTAssertEqual(brain.bounds.height + glass, 260, accuracy: 0.1)
+        XCTAssertEqual(brain.bounds.height + glass, KeyStyle.latest ? 253 : 260, accuracy: 0.1)   // в iOS 27 родная ниже на 7 pt
     }
     /// Лёжа и на любом iPhone: клавиши одинаковые, ничего не вылезает за края, полоска не наезжает на клавиши.
     func testLayoutFitsEveryScreen() {

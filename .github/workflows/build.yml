@@ -45,9 +45,11 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[live]') }}
     strategy:
       fail-fast: false
-      matrix: { os: [macos-26, xcode-27] }   # iOS 26 и iOS 27
+      matrix:   # iOS 26 и iOS 27, экраны 402, 390 и 440 pt
+        include: [{ os: macos-26, model: Pro }, { os: macos-26, model: e }, { os: xcode-27, model: Pro }, { os: xcode-27, model: e }, { os: xcode-27, model: Max }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
+    env: { MODEL: "${{ matrix.model }}" }
     steps:
       - uses: actions/checkout@v4
       - run: (which xcodegen || brew install --quiet xcodegen) && xcodegen generate
@@ -55,4 +57,4 @@ jobs:
       - name: Снимки в журнал
         if: always()
         run: |
-          for f in shots/*.png; do n=$(basename $f .png); sips -s format jpeg -s formatOptions 70 -Z $(case $n in *emoji*) echo 2622;; *) echo 1500;; esac) $f --out /tmp/$n.jpg >/dev/null; base64 -i /tmp/$n.jpg | fold -w 2000 | sed "s/^/SHOT $n /"; done
+          for f in shots/*.png; do n=$(basename $f .png); z=1500; [[ $n == *emoji* ]] && z=2622; sips -s format jpeg -s formatOptions 70 -Z $z $f --out /tmp/$n.jpg >/dev/null; base64 -i /tmp/$n.jpg | fold -w 2000 | sed "s/^/SHOT $n /"; done
