@@ -3,12 +3,12 @@ import Foundation
 /// Слипшиеся слова, в том числе с опечатками и с буквой вместо пробела: «какдела», «понялчтткриво», «какмдела».
 /// Ищем самое вероятное разбиение: частоты и сочетания слов против цены опечаток и пропущенных пробелов. Всё в десятичных логарифмах.
 public struct Glue {
-    public static var now = Glue(), mode = 2
+    public static var now = Glue(), mode = 3
     public init() {}
     public var miss = 2.0          // пробел не нажался
     public var slip = 1.6          // вместо пробела попали в букву над ним
     public var typo = 0.9          // опечатка внутри слипшихся слов подозрительнее обычной
-    public var floor = -9.4, perLetter = 0.62, free = 5.0   // чем длиннее незнакомое слово, тем охотнее его делим
+    public var floor = -9.4, perLetter = 1.1, free = 6.0   // чем длиннее незнакомое слово, тем охотнее его делим
     public var one = 0.6, two = 0.3, tail = 0.8   // короткие слова легко мерещатся в чужом, особенно на конце: «прикид у»
     public var odd = 1.2, known2 = 5.0, known3 = 4.0   // «стр», «ул», «оп»
     public var over = 0.0          // насколько лучше должно быть, чем одно слово с опечаткой
@@ -48,10 +48,10 @@ extension Lexicon {
 
 /// Чего в русском языке не бывает, хотя по частотам похоже на два слова: приставка — не предлог, суффикс — не союз.
 struct Seams {
-    let lex: Lexicon, preps: Set<Int>, negs: Set<Int>, me: Int?, or: Int?
+    let lex: Lexicon, preps: Set<Int>, negs: Set<Int>, me: Int?, or: Int?, no: Int?
     init(_ lex: Lexicon) {
         self.lex = lex; func ids(_ s: String) -> Set<Int> { Set(s.split(separator: " ").compactMap { lex.find(String($0)) }) }
-        preps = lex.lang == .ru ? ids("по за на с со от до из в во о об у к под при про без над") : []; negs = lex.lang == .ru ? ids("не ни") : []; me = lex.lang == .ru ? lex.find("я") : lex.find("i"); or = lex.lang == .ru ? lex.find("или") : nil
+        preps = lex.lang == .ru ? ids("по за на с со от до из в во о об у к под при про без над") : []; negs = lex.lang == .ru ? ids("не ни") : []; me = lex.lang == .ru ? lex.find("я") : lex.find("i"); or = lex.lang == .ru ? lex.find("или") : nil; no = lex.lang == .ru ? lex.find("нет") : nil
     }
     /// Может ли `b` стоять сразу после `a`. last — `b` последнее, слип между ними был буквой вместо пробела.
     func fits(_ a: Int, _ b: Int, last: Bool, slip: Bool) -> Bool {
@@ -62,6 +62,7 @@ struct Seams {
         if last, b == or { return false }              // «зашкварили» — не «зашквар или»
         if preps.contains(a) { return seen(a, b) || !isVerb(b) }        // «задонатить» — не «за донатить»
         if negs.contains(a) { return seen(a, b) || isVerb(b) }          // «неадекватов» — не «не адекватов»
+        if a == no { return seen(a, b) || !isVerb(b) }        // «нетработает» — «не работает»
         return true
     }
     /// Встречались ли эти слова рядом чаще, чем по опечатке.

@@ -374,8 +374,9 @@ public final class Corrector {
             }
             if let b = cs.first, !lex.flags(b.id).contains(.rude) { keep(low, typo?.0 ?? low, near, lex, cs, own: typo == nil ? (nil, max(t.floor, b.score) + 0.3) : nil) }
         }
+        if Glue.mode == 3, let u = unglued(typo?.1) { return u }
         if settings.split, Glue.mode != 1, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
-        if let u = unglued(typo?.1) { return u }
+        if Glue.mode != 3, let u = unglued(typo?.1) { return u }
         return typo.map { ($0.0, .typo) }
     }
 
@@ -388,7 +389,7 @@ public final class Corrector {
             guard let a = lex.find(l), l.count > 1 || (lex.lang == .ru ? Rules.shortWords.contains(lex.word(a)) : ["a", "i"].contains(lex.word(a))) else { continue }
             let za = lex.score(a, near)
             if let b = lex.find(r), r.count > 1 || (lex.lang == .ru && Rules.shortWords.contains(lex.word(b))) {
-                let pair = lex.pairProbability(a, b), zb = lex.score(b, Near(a, near.b)), low = min(lex.zipf(a), lex.zipf(b)), left = lex.word(a)
+                guard seams(lex).fits(a, b, last: true, slip: false) else { continue }; let pair = lex.pairProbability(a, b), zb = lex.score(b, Near(a, near.b)), low = min(lex.zipf(a), lex.zipf(b)), left = lex.word(a)
                 if pair == nil {   // пару ни разу не видели: верим длинным обычным словам и «не» с глаголом, но не «авто сервис»
                     let verb = left == "не" && r.count > 3 && (lex.flags(b).contains(.predicate) || lex.past(b) != .none)
                     guard verb || (l.count > 2 && r.count > 2 && low + Double(code.count - 7) * tuning.long > 4.6 && !Rules.prefixes.contains(left)) else { continue }
