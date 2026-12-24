@@ -7,4 +7,4 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: swift tools/emoji_order.swift | fold -w 60000
+      - run: clang -fobjc-arc -framework Foundation tools/emoji_order.m -o /tmp/eo && /tmp/eo
