@@ -2,12 +2,7 @@
 # Включает клавиатуру в симуляторе как настоящее расширение и гоняет сквозной тест.
 set -uo pipefail
 cd "$(dirname "$0")/.."; mkdir -p shots; export TEST_RUNNER_SHOTS="$PWD/shots"
-# Обычный iPhone Pro из самой новой iOS: в списке бывают и складные, у них другая раскладка экрана.
-pick=$(xcrun simctl list devices available -j | python3 -c "
-import json,re,sys
-d=json.load(sys.stdin)['devices']; a=[(x['udid'],x['name'],k.split('.')[-1]) for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]
-last=[x for x in a if x[2]==a[-1][2]]; print('|'.join(([x for x in last if re.fullmatch(r'iPhone \d+ Pro',x[1])] or [x for x in last if re.fullmatch(r'iPhone \d+',x[1])] or last)[-1]))")
-id=${pick%%|*}; echo "LIVE устройство: ${pick#*|}"
+pick=$(bash tools/pick_iphone.sh); id=${pick%%|*}; echo "LIVE устройство: ${pick#*|}"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 xcrun simctl boot "$id" & 
 xcodebuild build-for-testing -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES 2>&1 | grep -E "error:|\*\*"
