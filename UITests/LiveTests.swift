@@ -65,7 +65,7 @@ final class LiveTests: XCTestCase {
         if let x = find(app, ["Закрыть переводчик"], [.button], wait: 2) { press(x); sleep(1) }
     }
 
-    /// Где стоит клавиатура, от низа экрана: верх всей панели, середины верхнего ряда и пробела.
+    /// Где стоит клавиатура, от низа экрана: верх всей панели, верхнего ряда и пробела.
     private struct Place { var panel: CGFloat, top: CGFloat, bottom: CGFloat }
     private func place(_ who: String) -> Place? {
         let a = key("й"), b = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Пробел' OR identifier == 'space'")).firstMatch
@@ -73,13 +73,15 @@ final class LiveTests: XCTestCase {
         let W = s.frame.width, H = s.frame.height; var top = H
         func go(_ e: XCUIElementSnapshot) { let f = e.frame; if f.width > W * 0.9, abs(f.maxY - H) < 2, f.minY > H * 0.25 { top = min(top, f.minY) }; e.children.forEach(go) }
         s.children.dropFirst().forEach(go)   // первое окно — само приложение, дальше окна клавиатуры
-        let p = Place(panel: H - top, top: H - a.frame.midY, bottom: H - b.frame.midY)
+        // У Apple в рамку клавиши входит и промежуток под ней, поэтому сравниваем верх клавиш, а не середину.
+        let p = Place(panel: H - top, top: H - a.frame.minY, bottom: H - b.frame.minY)
         print("LIVE \(who): экран \(s.frame.size), панель \(p.panel), «й» \(a.frame), пробел \(b.frame)"); return p
     }
     /// «Клава» должна стоять там же, где родная клавиатура, и быть такой же высоты.
-    private func compare(_ how: String, _ apple: Place?, _ ours: Place?) {
+    /// Лёжа Apple сообщает рамку внутреннего вида, она на 4 pt ниже видимого края: на снимках верх панелей совпадает.
+    private func compare(_ how: String, _ apple: Place?, _ ours: Place?, panel: CGFloat = 2) {
         guard let a = apple, let k = ours else { return XCTFail("\(how): не с чем сравнить") }
-        XCTAssertEqual(k.panel, a.panel, accuracy: 2, "\(how): высота панели не как у Apple"); XCTAssertEqual(k.top, a.top, accuracy: 1.5, "\(how): верхний ряд"); XCTAssertEqual(k.bottom, a.bottom, accuracy: 1.5, "\(how): нижний ряд")
+        XCTAssertEqual(k.panel, a.panel, accuracy: panel, "\(how): высота панели не как у Apple"); XCTAssertEqual(k.top, a.top, accuracy: 1.5, "\(how): верхний ряд"); XCTAssertEqual(k.bottom, a.bottom, accuracy: 1.5, "\(how): нижний ряд")
     }
     private func lying(_ who: String) -> Place? { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("lying"); defer { XCUIDevice.shared.orientation = .portrait; sleep(2) }; return place(who + " лёжа") }
     /// Открыть «Клаву» касанием по иконке. app.launch() ставит приложение заново, и симулятор на этом срывается.
@@ -101,6 +103,30 @@ final class LiveTests: XCTestCase {
             at(x, l.midY); at(l.midX, y); at(x, y); taps += 3
         }
         sleep(1); shot("gaps"); print("LIVE между клавишами:", text.count - was, "из", taps); XCTAssertEqual(text.count - was, taps, "нажатия между клавишами теряются")
+    }
+
+    /// Родное меню эмодзи: снимки и рамки, по ним сделано меню «Клавы».
+    func testAppleEmoji() throws {
+        continueAfterFailure = true
+        func frames(_ why: String) {
+            guard let s = try? app.snapshot() else { return }; let H = s.frame.height; var left = 70
+            func go(_ e: XCUIElementSnapshot, _ d: Int) { let f = e.frame
+                if f.minY > H * 0.35, f.width > 0, left > 0 { left -= 1; print("LIVE рамка \(why) \(d) т\(e.elementType.rawValue) «\(e.label.prefix(28))» \(e.identifier.prefix(24)) \((f.minX * 10).rounded() / 10) \((f.minY * 10).rounded() / 10) \((f.width * 10).rounded() / 10) \((f.height * 10).rounded() / 10)") }
+                e.children.forEach { go($0, d + 1) } }
+            s.children.dropFirst().forEach { go($0, 0) }
+        }
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        guard openApp() else { return XCTFail("приложение не открылось") }
+        skipIntro(); if ours { print("LIVE эмодзи: открылась «Клава», родное меню не снять"); return }
+        guard let e = find(app, ["Эмодзи", "эмодзи", "Emoji", "emoji", "Следующая клавиатура"], [.key, .button], wait: 4) else { return tree(app, "нет клавиши эмодзи") }
+        press(e); sleep(3); shot("emoji-1"); frames("начало")
+        let W = app.frame.width, H = app.frame.height
+        at(W * 0.8, H - 200).press(forDuration: 0.05, thenDragTo: at(W * 0.2, H - 200)); sleep(2); shot("emoji-2"); frames("дальше")
+        at(W * 0.8, H - 200).press(forDuration: 0.05, thenDragTo: at(W * 0.5, H - 200)); sleep(2); shot("emoji-3")
+        for (i, x) in [0.25, 0.42, 0.58, 0.74].enumerated() { at(W * x, H - 88).tap(); sleep(2); shot("emoji-part-\(i)") }
+        XCUIDevice.shared.appearance = .light; sleep(2); shot("emoji-light"); XCUIDevice.shared.appearance = .dark; sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("emoji-lying"); frames("лёжа"); XCUIDevice.shared.orientation = .portrait; sleep(2)
+        if let f = find(app, ["Поиск эмодзи", "Найти эмодзи", "Search Emoji", "Поиск"], [.searchField, .textField, .any], wait: 2) { press(f); sleep(2); shot("emoji-search"); frames("поиск") }
     }
 
     func testRealKeyboard() throws {
@@ -127,7 +153,7 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")
         // обратно на русский и сравнить лёжа
         let e = key("Пробел"); e.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: e.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(500_000)
-        compare("лёжа", appleLying, lying("Клава"))
+        compare("лёжа", appleLying, lying("Клава"), panel: 5)
         if ours { tree(app, "готово") }
     }
 }
