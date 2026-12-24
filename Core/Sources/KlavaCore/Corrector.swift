@@ -29,7 +29,7 @@ public final class Corrector {
 
     public init(ru: Lexicon, en: Lexicon, commas: Commas? = nil, tsya: Commas? = nil, settings: Settings = Settings()) { self.ru = ru; self.en = en; self.commas = commas; self.tsya = tsya; self.settings = settings; refresh() }
     /// Прочитать модели заранее, чтобы первое слово не ждало диск. Безопасно в фоне.
-    public func warm() { _ = KeyCosts(ru); _ = KeyCosts(en); commas?.touch(); tsya?.touch() }
+    public func warm() { _ = KeyCosts(ru); _ = KeyCosts(en); commas?.touch(); tsya?.touch(); warmLetters() }
     private func refresh() {
         expand = [:]
         if settings.readyShortcuts { for s in Settings.ready { expand[s.short] = s.full } }

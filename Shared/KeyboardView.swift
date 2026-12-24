@@ -63,7 +63,8 @@ final class KeyCap: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         label.frame = bounds.insetBy(dx: 2, dy: 0); icon.frame = bounds; corner.frame = CGRect(x: 0, y: bounds.height - 20, width: bounds.width - 6, height: 16)
-        if case .char(let c) = kind, c.lowercased() == c, c.first?.isLetter == true, label.text == c { label.frame.origin.y -= 1.5 }
+        if case .char(let c) = kind, c.lowercased() == c, c.first?.isLetter == true, label.text == c { label.frame.origin.y -= KeyStyle.modern ? 0.7 : 1.5 }
+        if KeyStyle.modern { switch kind { case .page, .emoji, .enter: label.frame.origin.y -= 0.6; icon.frame.origin.y -= 0.6; default: break } }   // сверено по пикселям с родной
         if bounds != drawn { drawn = bounds; layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath }
     }
 }
@@ -128,6 +129,8 @@ final class PopupView: UIView {
 
 protocol KeyboardViewDelegate: AnyObject {
     func key(_ s: String, tap: Tap?)
+    /// Буква, в которую целились, с учётом начала слова; " " — пробел, nil — решает место касания.
+    func aim(_ t: Tap, space: ClosedRange<Float>) -> Character?
     func press(_ k: KeyKind, repeated: Bool)
     func doubleShift()
     func swipeSpace()
@@ -192,9 +195,9 @@ final class KeyboardView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let W = bounds.width, H = bounds.height; guard W > 0, H > 0 else { return }
-        popup.frame = bounds
-        let gap: CGFloat = KeyStyle.modern ? 6 : lang == .ru && page == .letters && W < 700 ? 5 : 6, rowH = pitch, vgap = Self.grid(width: W, compact: H < 180).gap
-        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side: CGFloat = (!KeyStyle.modern ? 3 : H < 180 ? 4 : 6.5) - gap / 2, unit = (W - side * 2) / cols
+        popup.frame = bounds; if seen != bounds.size { seen = bounds.size; refresh() }
+        let gap = keyGap, rowH = pitch, vgap = Self.grid(width: W, compact: H < 180).gap
+        let cols = page == .letters ? CGFloat(Keys.rows(lang)[0].count) : 10, side = self.side, unit = (W - side * 2) / cols
         var it = caps.makeIterator()
         for (y, row) in rows().enumerated() {
             var x = side
@@ -221,33 +224,40 @@ final class KeyboardView: UIView {
             }
         }
     }
+    private var low: Bool { bounds.height > 0 && bounds.height < 180 }
+    /// На узких клавишах русской раскладки у Apple стрелки Shift и «Удалить» мельче.
+    private var arrows: CGFloat { KeyStyle.modern && lang == .ru && page == .letters && !low && bounds.width < 600 ? 14.3 : 19 }
+    private var seen = CGSize.zero
     func refresh() { let upper = shift != .off && page == .letters; for c in caps { c.apply(look(c.kind, upper)) } }
     private func look(_ k: KeyKind, _ upper: Bool) -> KeyCap.Look {
         var l = KeyCap.Look(); l.tint = style.text; l.shadow = style.shadow; l.back = style.special
         switch k {
         case .char(let s): l.back = style.key; l.text = upper ? s.uppercased() : s; l.name = s; l.size = page != .letters || upper ? 22.5 : KeyStyle.modern || lang == .en ? 25 : 24
-        case .shift: l.symbol = shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift"; l.name = "Shift"
+        case .shift: l.points = arrows; l.symbol = shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift"; l.name = "Shift"
             if shift != .off, !KeyStyle.modern { l.back = style.dark ? UIColor(white: 1, alpha: 0.85) : .white; l.tint = .black }
-        case .backspace: l.symbol = "delete.left"; l.name = "Удалить"
+        case .backspace: l.points = arrows; l.symbol = "delete.left"; l.name = "Удалить"
         case .globe: l.symbol = "globe"; l.name = "Язык"
         case .emoji: l.symbol = KeyStyle.modern ? "grin" : "face.smiling"; l.points = 20; l.name = "Эмодзи"
-        case .page(let p): l.text = p == .numbers ? "123" : p == .symbols ? "#+=" : lang == .ru ? "АБВ" : "ABC"; l.size = KeyStyle.modern ? 18 : 16; l.name = l.text ?? ""
+        case .page(let p): l.text = p == .numbers ? "123" : p == .symbols ? "#+=" : lang == .ru ? "АБВ" : "ABC"; l.size = !KeyStyle.modern ? 16 : low ? 15.3 : 18; l.name = l.text ?? ""
         case .space: l.back = style.key; l.corner = lang == .ru ? "РУ" : "EN"; l.name = "Пробел"
             l.text = naming ? (lang == .ru ? "Русский" : "English") : KeyStyle.modern ? nil : lang == .ru ? "пробел" : "space"
         case .enter: l.name = enterTitle
-            if KeyStyle.modern, enterTitle == "ввод" || enterTitle == "return" { l.symbol = "return"; l.points = 20 } else { l.text = enterTitle }
+            if KeyStyle.modern, enterTitle == "ввод" || enterTitle == "return" { l.symbol = "return"; l.points = 19 } else { l.text = enterTitle }
             if enterBlue { l.back = .systemBlue; l.tint = .white }
         }
         return l
     }
     /// Смайлик с открытой улыбкой, как на родной клавише.
-    static let grin: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 19.5, height: 19.5)).image { r in
-        let c = r.cgContext, s: CGFloat = 19.5
+    static let grin: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 19, height: 19)).image { r in
+        let c = r.cgContext, s: CGFloat = 19
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: s * x, y: s * y) }
         UIColor.black.setFill(); c.fillEllipse(in: CGRect(x: 0, y: 0, width: s, height: s)); c.setBlendMode(.clear)
-        for x in [0.33, 0.67] { c.fillEllipse(in: CGRect(x: s * x - 1.35, y: s * 0.27, width: 2.7, height: 3)) }
-        let m = UIBezierPath(); m.move(to: CGPoint(x: s * 0.2, y: s * 0.55)); m.addLine(to: CGPoint(x: s * 0.8, y: s * 0.55))
-        m.addCurve(to: CGPoint(x: s * 0.2, y: s * 0.55), controlPoint1: CGPoint(x: s * 0.76, y: s * 1.0), controlPoint2: CGPoint(x: s * 0.24, y: s * 1.0)); m.fill(with: .clear, alpha: 1)
-        c.setBlendMode(.normal); c.fill(CGRect(x: s * 0.2, y: s * 0.64, width: s * 0.6, height: 0.9))
+        for x in [0.355, 0.65] { c.fillEllipse(in: CGRect(x: s * x - 1.15, y: s * 0.315, width: 2.3, height: 2.75)) }
+        let m = UIBezierPath(); m.move(to: p(0.18, 0.525)); m.addQuadCurve(to: p(0.83, 0.525), controlPoint: p(0.505, 0.62))   // рот
+        m.addCurve(to: p(0.18, 0.525), controlPoint1: p(0.82, 0.945), controlPoint2: p(0.19, 0.945)); m.fill(with: .clear, alpha: 1)
+        c.setBlendMode(.normal)
+        let t = UIBezierPath(); t.move(to: p(0.23, 0.59)); t.addQuadCurve(to: p(0.78, 0.59), controlPoint: p(0.505, 0.665))   // зубы
+        t.addLine(to: p(0.74, 0.65)); t.addQuadCurve(to: p(0.265, 0.65), controlPoint: p(0.505, 0.705)); t.close(); t.fill()
     }.withRenderingMode(.alwaysTemplate)
     private var naming = false, nameToken = 0
     /// Ненадолго показать на пробеле выбранный язык.
@@ -266,6 +276,17 @@ final class KeyboardView: UIView {
     private func cap(at p: CGPoint) -> KeyCap? {
         caps.first { $0.hit.contains(p) } ?? caps.min { d($0.frame, p) < d($1.frame, p) }
     }
+    /// Родная клавиатура незаметно расширяет зоны вероятных букв. Здесь так же: спорное касание у края отдаём букве,
+    /// которая подходит к слову. Shift, удаление, ввод и цифры выбираются только по месту.
+    private func aimed(at p: CGPoint) -> KeyCap? {
+        guard let c = cap(at: p), page == .letters else { return cap(at: p) }
+        switch c.kind { case .char, .space: break; default: return c }
+        guard let s = caps.first(where: { $0.kind == .space }), let k = delegate?.aim(tap(p), space: tap(CGPoint(x: s.hit.minX, y: 0)).x...tap(CGPoint(x: s.hit.maxX, y: 0)).x) else { return c }
+        return k == " " ? s : caps.first { $0.kind == .char(String(k)) } ?? c
+    }
+    private var side: CGFloat { (!KeyStyle.modern ? 3 : bounds.height < 180 ? 4 : 6.5) - keyGap / 2 }
+    private var keyGap: CGFloat { KeyStyle.modern ? 6 : lang == .ru && page == .letters && bounds.width < 700 ? 5 : 6 }
+    private func tap(_ p: CGPoint) -> Tap { Tap(x: Float(min(1, max(0, (p.x - side) / max(1, bounds.width - side * 2)))), y: Float(max(0, min(3.99, p.y / pitch)))) }
     private func d(_ r: CGRect, _ p: CGPoint) -> CGFloat { let x = max(r.minX - p.x, 0, p.x - r.maxX), y = max(r.minY - p.y, 0, p.y - r.maxY); return x * x + y * y }
     override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: 0, dy: 0).contains(p) }
 
@@ -273,8 +294,8 @@ final class KeyboardView: UIView {
         for t in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             if active != nil { finish(at: t.timestamp) }              // быстрый набор двумя пальцами: предыдущая клавиша засчитывается
             layoutIfNeeded()                           // она могла сменить страницу или язык, а новые клавиши ещё не расставлены
-            let p = t.location(in: self); guard let c = cap(at: p) else { continue }
-            active = t; current = c; start = p; downAt = t.timestamp; cursorX = p.x; consumed = false; trackpad = false; tapPoint = p
+            let p = t.location(in: self); guard let c = aimed(at: p) else { continue }
+            active = t; current = c; start = p; downAt = t.timestamp; cursorX = p.x; consumed = false; trackpad = false; tapPoint = p; slid = false
             delegate?.touchDown(c.kind); highlight(c, true)
             switch c.kind {
             case .shift:
@@ -294,7 +315,8 @@ final class KeyboardView: UIView {
             }
         }
     }
-    private var tapPoint = CGPoint.zero
+    private var tapPoint = CGPoint.zero, slid = false
+    static let slop: CGFloat = 10
     private func hold(_ s: TimeInterval, _ f: @escaping () -> Void) { holdTimer?.invalidate(); holdTimer = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { _ in f() } }
     private func repeatDelete() {
         repeats += 1; delegate?.press(.backspace, repeated: true)
@@ -313,6 +335,9 @@ final class KeyboardView: UIView {
         }
         if popup.options.count > 1, !popup.isHidden { popup.track(p.x, style); return }
         if !consumed, current?.kind == .space, abs(p.x - start.x) > 32 { consumed = true; holdTimer?.invalidate(); delegate?.swipeSpace(); return }
+        // Палец чуть перекатывается, когда его отрывают. Это не переход на соседнюю клавишу.
+        if !slid, hypot(p.x - start.x, p.y - start.y) < Self.slop { return }
+        slid = true
         guard !consumed, let c = cap(at: p), c !== current else { tapPoint = p; return }
         if case .char = c.kind, case .char? = current?.kind { holdTimer?.invalidate(); highlight(current, false); current = c; highlight(c, true) }
         tapPoint = p
@@ -341,7 +366,7 @@ final class KeyboardView: UIView {
         if case .char(let s) = c.kind {
             if let alt { delegate?.key(alt, tap: nil) } else {
                 delegate?.key(shift != .off && page == .letters ? s.uppercased() : s,
-                              tap: page == .letters ? Tap(x: Float(tapPoint.x / max(1, bounds.width)), y: Float(max(0, min(2.99, tapPoint.y / pitch)))) : nil)
+                              tap: page == .letters ? { Tap(x: $0.x, y: min(2.99, $0.y)) }(tap(tapPoint)) : nil)
             }
         } else { delegate?.press(c.kind, repeated: false) }
     }

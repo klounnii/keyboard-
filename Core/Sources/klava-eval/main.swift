@@ -12,16 +12,17 @@ struct RNG: RandomNumberGenerator { var s: UInt64 = 42; mutating func next() -> 
 var g = RNG()
 func gauss() -> Float { let u = Double.random(in: 1e-9..<1, using: &g), v = Double.random(in: 0..<1, using: &g); return Float((-2 * log(u)).squareRoot() * cos(2 * .pi * v)) }
 func norm(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "ё", with: "е") }
-func press(_ ch: Character) -> (Character, Tap) {
+let smartAim = ProcessInfo.processInfo.environment["KLAVA_AIM"] != "0", sx = Float(ProcessInfo.processInfo.environment["SX"] ?? "0.25")!, sy = Float(ProcessInfo.processInfo.environment["SY"] ?? "0.2")!   // KLAVA_AIM=0: буквы строго по границам клавиш
+func press(_ ch: Character, _ before: String) -> (Character, Tap) {
     guard let m = Keys.centers[lang]![ch] else { return (ch, Tap(x: 9, y: 0)) }
     if ch == "ъ" { return (ch, m) }
-    let t = Tap(x: min(0.999, max(0, m.x + (gauss() * 0.25 + shift.0) / (lang == .ru ? 11 : 10))), y: min(2.99, max(0, m.y + gauss() * 0.2 + shift.1))); return (Keys.nearest(t, lang), t)
+    let t = Tap(x: min(0.999, max(0, m.x + (gauss() * sx + shift.0) / (lang == .ru ? 11 : 10))), y: min(2.99, max(0, m.y + gauss() * sy + shift.1))); return (smartAim ? c.pick(t, lang, next: c.nextLetters(before, lang: lang)) ?? Keys.nearest(t, lang) : Keys.nearest(t, lang), t)
 }
-func finger(_ w: String) -> (String, [Tap]) {
+func finger(_ w: String, _ before: String) -> (String, [Tap]) {
     var x = Array(w.replacingOccurrences(of: "ё", with: "е"))
     if x.count > 3, Int.random(in: 0..<100, using: &g) < 5 { let i = Int.random(in: 1..<x.count, using: &g)
         switch Int.random(in: 0..<4, using: &g) { case 0, 1: x.remove(at: i); case 2: x.insert(x[i], at: i); default: x.swapAt(i, i - 1) } }
-    let p = x.map(press); return (String(p.map(\.0)), p.map(\.1))
+    var s = "", taps: [Tap] = []; for ch in x { let (k, t) = press(ch, before + s); s.append(k); taps.append(t) }; return (s, taps)
 }
 func words(_ s: String) -> [(w: String, comma: Bool)] { s.split(separator: " ").map { t in (norm(t.trimmingCharacters(in: CharacterSet(charactersIn: ",.!?"))), t.hasSuffix(",")) }.filter { !$0.w.isEmpty } }
 func lcs(_ a: [String], _ b: [String]) -> [(Int, Int)] {
@@ -56,7 +57,7 @@ for line in try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: 
     for tok in line.split(separator: " ") {
         let core = norm(tok.trimmingCharacters(in: CharacterSet(charactersIn: ",.!?"))); if core.isEmpty { continue }
         let end = tok.last.flatMap { ".!?".contains($0) ? String($0) : nil } ?? ""
-        let (w, taps) = touch ? finger(core) : (core, []); typed.append(w); t += w
+        let (w, taps) = touch ? finger(core, t) : (core, []); typed.append(w); t += w
         let s = DispatchTime.now().uptimeNanoseconds; let e = c.commit(t, taps: touch ? taps : nil); let d = Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6; worst = max(worst, d); spent += d; calls += 1
         if let e { t = String(t.dropLast(e.delete)) + e.insert }
         t += end + " "; k += 1

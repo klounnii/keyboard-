@@ -93,6 +93,17 @@ final class Brain: UIView, KeyboardViewDelegate {
         sound.play({ switch k { case .char: return .letter; case .backspace: return .delete; case .space, .enter: return .low; default: return .modifier } }())
         if settings.haptics { haptic.impactOccurred(intensity: 0.7) }
     }
+    /// Вероятности следующей буквы для текста перед курсором. Считаем заранее, между касаниями.
+    private var next = (text: "", lang: Lang.ru, letters: NextLetters(), known: false)
+    private func foresee(_ b: String) {
+        guard smart, let c = corrector else { next.known = false; next.letters = NextLetters(); return }
+        let tail = String(b.suffix(80)); if next.known, next.lang == keys.lang, next.text == tail { return }
+        next = (tail, keys.lang, c.nextLetters(tail, lang: keys.lang), true)
+    }
+    func aim(_ t: Tap, space: ClosedRange<Float>) -> Character? {
+        guard smart, let c = corrector, let b = target?.before else { return nil }
+        foresee(b); return c.pick(t, keys.lang, next: next.letters, space: space)
+    }
     func key(_ s: String, tap: Tap?) {
         guard let t = target, let c = s.first else { return }
         if ".,!?;:".contains(c) {
@@ -205,6 +216,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     func flush() {
         guard pending else { return }; pending = false
         guard let t = target else { return }
+        foresee(t.before)
         if strip.translating { scheduleTranslation(); return }
         suggestions = raw || corrector == nil ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }

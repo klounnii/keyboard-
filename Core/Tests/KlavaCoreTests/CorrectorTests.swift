@@ -175,4 +175,19 @@ final class CorrectorTests: XCTestCase {
         let w = Self.ru.encode("москва")!, hits = Set(Self.ru.search(w, maxCost: 1.6, costs: KeyCosts(Self.ru)).map(\.id))
         for i in 0..<w.count { for x in UInt8(1)...33 { var v = w; v[i] = x; if let f = Self.ru.find(v) { XCTAssertTrue(hits.contains(f), Self.ru.word(f)) } } }
     }
+    /// Середина клавиши всегда даёт её саму, что бы ни было набрано до этого; спорное касание уходит к подходящей букве.
+    func testHitZones() {
+        for l in Lang.allCases { for b in ["", "прив", "что ", "hell", "ъъъ", "я хочу спа"] { let n = c.nextLetters(b, lang: l)
+            for (k, m) in Keys.centers[l]! where k != "ъ" && k != "ё" { for dx: Float in [-0.2, 0, 0.2] { for dy: Float in [-0.2, 0, 0.2] {
+                XCTAssertEqual(c.pick(Tap(x: m.x + dx / (l == .ru ? 11 : 10), y: m.y + dy), l, next: n), k) } } } } }
+        let m = Keys.centers[.ru]!, edge = Tap(x: (m["е"]!.x + m["н"]!.x) / 2, y: 0.5)
+        XCTAssertEqual(c.pick(edge, .ru, next: c.nextLetters("прив", lang: .ru)), "е"); XCTAssertEqual(c.pick(edge, .ru, next: c.nextLetters("о", lang: .ru)), "н")
+        XCTAssertNil(c.pick(Tap(x: 0.5, y: 3.4), .ru, next: c.nextLetters("прив", lang: .ru), space: 0.3...0.7), "по пробелу попадает только пробел")
+    }
+    /// Счёт вероятностей не должен задерживать касание.
+    func testHitZonesAreFast() {
+        c.warm(); var worst = 0.0
+        for b in ["", "п", "по", "при", "что ", "я думаю что ", "я думаю что п", "если хочешь то при", "с", "не "] { for _ in 0..<3 { let s = DispatchTime.now().uptimeNanoseconds; _ = c.nextLetters(b, lang: .ru); worst = max(worst, Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6) } }
+        print("зоны нажатия: худшее время \(worst) мс"); XCTAssertLessThan(worst, 60)   // отладочная сборка; в выпуске в десятки раз быстрее
+    }
 }

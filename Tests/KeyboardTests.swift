@@ -49,6 +49,13 @@ final class KeyboardTests: XCTestCase {
         q.onClose?(); XCTAssertNil(brain.panel); XCTAssertFalse(brain.keys.isHidden)
         brain.settings = before; type("прмвет "); XCTAssertEqual(field.before, "привет ")
     }
+    /// Спорное касание между «е» и «н»: в «прив|» нужна «е», после «о» в «о|» — «н». Середина клавиши всегда даёт саму клавишу.
+    func testHitZonesFollowTheWord() {
+        let c = Keys.centers[.ru]!, mid = Tap(x: (c["е"]!.x + c["н"]!.x) / 2, y: 0.5), space: ClosedRange<Float> = 0.25...0.75
+        type("прив"); XCTAssertEqual(brain.aim(mid, space: space), "е"); field.before = "о"; brain.contextChanged(external: true); XCTAssertEqual(brain.aim(mid, space: space), "н")
+        for b in ["", "прив", "ъъъ", "что ", "ghb"] { field.before = b; brain.contextChanged(external: true); for (k, t) in c where k != "ъ" && k != "ё" { XCTAssertEqual(brain.aim(t, space: space), k, "\(b)|\(k)") } }
+        brain.raw = true; XCTAssertNil(brain.aim(mid, space: space), "в пароле решает только место касания")
+    }
     func testEmojiPanelNeverHidesKeysForever() throws {
         brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onPick?("🔥"); XCTAssertEqual(field.before, "🔥"); XCTAssertTrue(brain.keys.isHidden)
         brain.closePanel(); XCTAssertFalse(brain.keys.isHidden); XCTAssertNil(brain.panel); type("да"); XCTAssertEqual(field.before, "🔥да")
