@@ -111,15 +111,15 @@ final class Brain: UIView, KeyboardViewDelegate {
         if settings.haptics { haptic.impactOccurred(intensity: 0.7) }
     }
     /// Вероятности следующей буквы для текста перед курсором. Считаем заранее, между касаниями.
-    private var next = (text: "", lang: Lang.ru, letters: NextLetters(), known: false)
+    private var ahead = (text: "", lang: Lang.ru, letters: NextLetters(), known: false)
     private func foresee(_ b: String) {
-        guard smart, let c = corrector else { next.known = false; next.letters = NextLetters(); return }
-        let tail = String(b.suffix(80)); if next.known, next.lang == keys.lang, next.text == tail { return }
-        next = (tail, keys.lang, c.nextLetters(tail, lang: keys.lang), true)
+        guard smart, let c = corrector else { ahead.known = false; ahead.letters = NextLetters(); return }
+        let tail = String(b.suffix(80)); if ahead.known, ahead.lang == keys.lang, ahead.text == tail { return }
+        ahead = (tail, keys.lang, c.nextLetters(tail, lang: keys.lang), true)
     }
     func aim(_ t: Tap, space: ClosedRange<Float>) -> Character? {
         guard smart, let c = corrector, let b = target?.before else { return nil }
-        foresee(search?.query ?? b); return c.pick(t, keys.lang, next: next.letters, space: space)
+        foresee(search?.query ?? b); return c.pick(t, keys.lang, next: ahead.letters, space: space)
     }
     func key(_ s: String, tap: Tap?) {
         if let q = search { q.set(q.query + s); if keys.shift == .on { keys.shift = .off }; return }
