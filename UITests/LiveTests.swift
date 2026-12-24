@@ -66,8 +66,8 @@ final class LiveTests: XCTestCase {
         if !ours { tree(app, "«Клава» не открылась") }
         XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }; print("LIVE «Клава» открыта")
 
-        type("прмвет"); sleep(1); shot("typo"); type(" "); expect("Привет "); shot("fixed")
-        type("какдела "); expect("Привет как дела "); shot("split")
+        type("прмвет"); sleep(1); shot("typo"); type(" "); expect("привет "); shot("fixed")
+        type("какдела "); expect("привет, как дела "); shot("split")
         let sp = key("Пробел")
         sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")

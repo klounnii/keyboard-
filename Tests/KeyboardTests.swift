@@ -1,5 +1,5 @@
 import XCTest
-import SwiftUI
+import UIKit
 import KlavaCore
 @testable import Klava
 
@@ -13,47 +13,71 @@ final class FakeField: TextTarget {
 final class KeyboardTests: XCTestCase {
     var brain: Brain!, field: FakeField!
     override func setUp() {
-        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: 261)); field = FakeField(); brain.target = field
-        var s = Settings(); s.keySound = false; brain.settings = s; brain.memory = Memory(); brain.corrector?.memory = Memory(); brain.keys.lang = .ru; brain.contextChanged(external: true)
+        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: 263)); field = FakeField(); brain.target = field
+        var s = Settings(); s.keySound = false; brain.settings = s; brain.memory = Memory(); brain.keys.lang = .ru; brain.contextChanged(external: true)
     }
     func type(_ s: String) { for c in s { c == " " ? brain.press(.space, repeated: false) : brain.key(brain.keys.shift != .off ? c.uppercased() : String(c), tap: Keys.centers[brain.keys.lang]?[c]) } }
 
-    func testDictionariesAreBundled() { XCTAssertNotNil(brain.corrector) }
-    func testTypingLikeInTheVideo() { type("прмвет какдела"); type(" "); XCTAssertEqual(field.before, "Привет как дела ") }
-    func testLayoutSwitchesKeyboard() { brain.keys.lang = .en; type("ghbdtn "); XCTAssertEqual(field.before, "Привет "); XCTAssertEqual(brain.keys.lang, .ru) }
-    func testDoubleShiftUndo() { type("поехалиии"); brain.key("!", tap: nil); XCTAssertEqual(field.before, "Поехали!"); brain.doubleShift(); XCTAssertEqual(field.before, "Поехалиии!"); type(" поехалиии "); XCTAssertEqual(field.before, "Поехалиии! Поехалиии ") }
-    func testBackspaceUndo() { type("прмвет "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "Прмвет") }
-    func testBackspaceIsPlainAfterComma() { type("думаю что "); XCTAssertEqual(field.before, "Думаю, что "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "Думаю, что") }
-    func testDoubleSpaceMakesPeriod() { type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on) }
+    func testDictionariesAreBundled() { XCTAssertNotNil(brain.corrector); XCTAssertNotNil(brain.corrector?.commas) }
+    func testTypingLikeInTheVideo() { type("прмвет какдела"); type(" "); XCTAssertEqual(field.before, "привет, как дела ") }
+    func testStartsLowercase() {
+        XCTAssertEqual(brain.keys.shift, .off); type("да  "); XCTAssertEqual(field.before, "да. "); XCTAssertEqual(brain.keys.shift, .off); type("нет "); XCTAssertEqual(field.before, "да. нет ")
+        field.before = ""; brain.contextChanged(external: true); brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "Да ")
+    }
+    func testCapitalsWhenAsked() {
+        brain.settings.sentence = true; brain.contextChanged(external: true); XCTAssertEqual(brain.keys.shift, .on); type("да  "); XCTAssertEqual(field.before, "Да. "); XCTAssertEqual(brain.keys.shift, .on)
+        field.before = ""; brain.contextChanged(external: true); brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "да ")
+    }
+    func testCommasWhileTyping() {
+        type("слушай я думаю что он не придет "); XCTAssertEqual(field.before, "слушай, я думаю, что он не придёт ")
+        field.before = ""; type("если хочешь приходи "); XCTAssertEqual(field.before, "если хочешь, приходи ")
+    }
+    func testLayoutSwitchesKeyboard() { brain.keys.lang = .en; type("ghbdtn "); XCTAssertEqual(field.before, "привет "); XCTAssertEqual(brain.keys.lang, .ru) }
+    func testDoubleShiftUndo() { type("поехалиии"); brain.key("!", tap: nil); XCTAssertEqual(field.before, "поехали!"); brain.doubleShift(); XCTAssertEqual(field.before, "поехалиии!"); type(" поехалиии "); XCTAssertEqual(field.before, "поехалиии! поехалиии ") }
+    func testBackspaceUndo() { type("прмвет "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "прмвет") }
+    func testBackspaceIsPlainAfterComma() { type("думаю что "); XCTAssertEqual(field.before, "думаю, что "); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "думаю, что") }
     func testRawFieldIsUntouched() { brain.raw = true; brain.capitalization = .none; brain.contextChanged(external: true); type("прмвет "); XCTAssertEqual(field.before, "прмвет ") }
-    func testManualLowercaseIsKept() { brain.press(.shift, repeated: false); type("да "); XCTAssertEqual(field.before, "да ") }
     func testSwipeOnSpaceSwitchesLanguage() { brain.swipeSpace(); XCTAssertEqual(brain.keys.lang, .en); brain.swipeSpace(); XCTAssertEqual(brain.keys.lang, .ru); XCTAssertEqual(field.before, "") }
     func testCapsLockWithoutFix() { brain.doubleShift(); XCTAssertEqual(brain.keys.shift, .locked) }
+    func testLearnsWithoutCopies() { for _ in 0..<3 { type("абвгдейка ") }; XCTAssertEqual(brain.memory.words["абвгдейка"], 3); XCTAssertEqual(brain.corrector?.memory.words["абвгдейка"], 3) }
 
-    // Снимки экранов: CI складывает их в папку, чтобы вид можно было проверить глазами.
-    private func save(_ v: UIView, _ name: String) {
-        let img = UIGraphicsImageRenderer(bounds: v.bounds, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }()).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }
-        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? img.pngData()?.write(to: dir.appendingPathComponent(name + ".png"))
+    /// Быстрые настройки: нажать всё дважды, закрыть, снова печатать.
+    func testQuickSettingsSurviveEveryButton() throws {
+        let before = brain.settings
+        brain.longPress(.page(.numbers)); let q = try XCTUnwrap(brain.panel as? QuickPanel); XCTAssertTrue(brain.keys.isHidden); brain.layoutIfNeeded()
+        q.pressAll(); XCTAssertTrue(brain.settings.paused); q.pressAll(); XCTAssertFalse(brain.settings.paused); XCTAssertEqual(brain.settings.commas, before.commas)
+        q.onClose?(); XCTAssertNil(brain.panel); XCTAssertFalse(brain.keys.isHidden)
+        brain.settings = before; type("прмвет "); XCTAssertEqual(field.before, "привет ")
     }
-    private func window() throws -> UIWindow { try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first) }
-    func testKeyboardShots() throws {
-        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.stripHeight + KeyboardView.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
-        brain.frame = host.bounds; host.addSubview(brain)
-        for dark in [false, true] {
-            host.backgroundColor = dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1); brain.systemDark = dark; let n = dark ? "dark" : "light"
-            func snap(_ s: String) { host.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-\(n)-\(s)") }
-            field.before = "Добрый в"; brain.contextChanged(external: true); snap("ghost")
-            field.before = "Ну прмвет"; brain.contextChanged(external: true); snap("fix")
-            brain.keys.previewPopup("п"); snap("popup"); brain.keys.refresh(); brain.keys.page = .numbers; snap("numbers"); brain.keys.page = .letters
-            brain.keys.lang = .en; field.before = ""; brain.contextChanged(external: true); snap("en"); brain.keys.lang = .ru
-        }
-        brain.strip.setTranslating(true, code: "en"); brain.strip.setTranslation("Hi! How are you? I think I will make it.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setTranslating(false, code: "en")
-        brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick")
+    func testEmojiPanelNeverHidesKeysForever() throws {
+        brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onPick?("🔥"); XCTAssertEqual(field.before, "🔥"); XCTAssertTrue(brain.keys.isHidden)
+        brain.closePanel(); XCTAssertFalse(brain.keys.isHidden); XCTAssertNil(brain.panel); type("да"); XCTAssertEqual(field.before, "🔥да")
     }
-    func testAppShots() throws {
-        let w = try window(), old = w.rootViewController; defer { w.rootViewController = old }
-        for i in 0..<5 { w.rootViewController = UIHostingController(rootView: RootView(tab: i).environmentObject(Model())); w.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.8)); save(w, "app-\(i)") }
+    /// Буква над верхним рядом видна целиком, а не прячется за клавишами.
+    func testPopupOverTopRowIsFullSize() {
+        brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()
+        for s in ["й", "х", "ф", "ю"] { brain.keys.previewPopup(s); let h = brain.keys.popup.head; XCTAssertGreaterThan(h.height, 44, s); XCTAssertGreaterThanOrEqual(h.minY, -Brain.stripHeight, s); XCTAssertGreaterThanOrEqual(h.minX, 0, s); XCTAssertLessThanOrEqual(h.maxX, brain.bounds.width, s) }
+    }
+    func testAnimationWithoutSpace() { let v = EffectView(frame: .zero); var done = false; for e in Settings.Effect.allCases { var s = Settings(); s.effect = e; done = false; v.play("слово", from: "слво", s, base: .black) { done = true }; XCTAssertTrue(done) } }
+
+    // MARK: переводчик
+    private func translate(_ text: String, _ answers: [(Int, String)?]) -> (hosts: [String], left: Int) {
+        var queue = answers, hosts: [String] = []
+        brain.fetch = { r, f in hosts.append(r.url!.host! + r.url!.path); let a = queue.isEmpty ? nil : queue.removeFirst()
+            guard let a else { return f(nil, nil, URLError(.timedOut)) }
+            f(Data(a.1.utf8), HTTPURLResponse(url: r.url!, statusCode: a.0, httpVersion: nil, headerFields: nil), nil) }
+        field.before = text; brain.strip.onTap?(.translate)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2)); return (hosts, queue.count)
+    }
+    func testTranslationReplacesText() {
+        let r = translate("привет", [(200, #"[["Hi","ru"]]"#)]); XCTAssertEqual(r.hosts.count, 1); brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "Hi")
+    }
+    func testTranslationTriesOtherAddresses() {
+        let r = translate("привет", [(302, "<html>"), nil, (200, #"[["Hello","ru"]]"#)]); XCTAssertEqual(r.hosts, ["translate.googleapis.com/translate_a/t", "translate.googleapis.com/translate_a/single", "clients5.google.com/translate_a/t"])
+        brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "Hello")
+    }
+    func testTranslationFailureKeepsText() {
+        _ = translate("привет", [nil, nil, nil]); brain.strip.onTap?(.applyTranslation); XCTAssertEqual(field.before, "привет"); brain.strip.onTap?(.closeTranslate); type(" "); XCTAssertEqual(field.before, "привет ")
     }
     func testSoundsAreAudible() {
         for p in SoundEngine.presets where p.id != "apple" { let x = SoundEngine.synth(p.voice, pitch: 1, length: 1); XCTAssertGreaterThan(x.map(abs).max()!, 0.2, p.id); XCTAssertFalse(x.contains { $0.isNaN }) }

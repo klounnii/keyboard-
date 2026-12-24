@@ -27,8 +27,8 @@ struct TextSettings: View {
                     Row("Слипшиеся слова", "какдела → как дела", $m.settings.split); Row("Лишний пробел", "при вет → привет", $m.settings.join)
                 }
                 Section("Знаки и заглавные") {
-                    Row("Имена и города", "саша → Саша, в москве → в Москве", $m.settings.names); Row("Начало предложения", "С большой буквы, в том числе после точки", $m.settings.sentence)
-                    Row("Две заглавные", "ПРивет → Привет", $m.settings.twoCaps); Row("Запятые", "Перед но, а, что, если, который", $m.settings.commas)
+                    Row("Имена и города", "саша → Саша, в москве → в Москве", $m.settings.names); Row("Начинать с большой буквы", "Первое слово и слова после точки. Выключено: пишет с маленькой", $m.settings.sentence)
+                    Row("Две заглавные", "ПРивет → Привет", $m.settings.twoCaps); Row("Запятые", "Ставит сама: привет, как дела", $m.settings.commas)
                     Row("Окончания", "он приехала → он приехал, ихний → их", $m.settings.endings); Row("Буква ё", "еще → ещё, зеленый → зелёный", $m.settings.yo); Row("Слово дважды", "в в магазин → в магазин", $m.settings.doubles)
                 }
                 Section {
@@ -98,16 +98,27 @@ struct SoundSettings: View {
     private func slider(_ t: String, _ v: Binding<Double>) -> some View { VStack(alignment: .leading) { Text(t); Slider(value: v, in: 0...1) { if !$0 { play() } } } }
 }
 
+/// Пример анимации. Проигрывается, только когда поменяли её саму, и не на каждый шаг ползунка.
 struct EffectPreview: UIViewRepresentable {
     let settings: Settings, tick: Int
+    final class Memo { var key = ""; var work: DispatchWorkItem? }
+    private var key: String { "\(settings.effect)|\(settings.hue)|\(settings.saturation)|\(settings.spread)|\(settings.speed)|\(settings.glowSize)|\(tick)" }
+    func makeCoordinator() -> Memo { Memo() }
     func makeUIView(context: Context) -> EffectView { EffectView() }
-    func updateUIView(_ v: EffectView, context: Context) { _ = tick; DispatchQueue.main.async { v.play("прекрасно", from: "прекрассно", settings, base: .label, fontSize: 26) } }
+    func updateUIView(_ v: EffectView, context: Context) {
+        let c = context.coordinator; guard c.key != key else { return }
+        c.key = key; c.work?.cancel()
+        let s = settings, w = DispatchWorkItem { [weak v] in v?.play("прекрасно", from: "прекрассно", s, base: .label, fontSize: 26) }
+        c.work = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+    }
+    static func dismantleUIView(_ v: EffectView, coordinator c: Memo) { c.work?.cancel(); v.stop() }
 }
 
 struct MoreSettings: View {
     @EnvironmentObject var m: Model
     @State private var tick = 0
     @State private var wipe = false
+    @State private var crash: String?
     private let effects: [(Settings.Effect, String)] = [(.glint, "Блик"), (.ghost, "Дух"), (.wave, "Волна"), (.glow, "Сияние"), (.sparks, "Искры"), (.none, "Нет")]
     private let colors: [(String, Double)] = [("Небо", 0.6), ("Фиалка", 0.77), ("Маджента", 0.87), ("Малина", 0.96), ("Апельсин", 0.07), ("Трава", 0.33), ("Мята", 0.47)]
     var body: some View {
@@ -121,7 +132,7 @@ struct MoreSettings: View {
                     Row("Переводчик Google", "Кнопка слева над клавишами", $m.settings.translator)
                     Picker("Переводить на", selection: $m.settings.translateTo) { ForEach(Translator.languages.filter { $0.code != "ru" }, id: \.code) { Text($0.name).tag($0.code) } }
                     SecureField("Свой ключ Google Cloud (не обязательно)", text: $m.settings.googleKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Переводчик") } footer: { Text("Русский переводится на выбранный язык, любой другой на русский. Пока переводчик открыт, текст поля отправляется в Google. Всё остальное остаётся на телефоне.") }
+                } header: { Text("Переводчик") } footer: { Text("Открой его кнопкой слева над клавишами, напечатай текст и коснись готового перевода. Для интернета клавиатуре нужен «Полный доступ». Русский переводится на выбранный язык, любой другой на русский. Пока переводчик открыт, текст поля отправляется в Google. Всё остальное остаётся на телефоне.") }
                 Section("Анимация исправления") {
                     Picker("Когда слово исправлено", selection: $m.settings.effect) { ForEach(effects, id: \.0) { Text($0.1).tag($0.0) } }
                     if m.settings.effect != .none {
@@ -131,9 +142,12 @@ struct MoreSettings: View {
                         slider("Длительность: " + String(format: "%.1f с", m.settings.speed), $m.settings.speed, 0.3...2)
                     }
                 }
-                Section { Button("Забыть всё, чему научилась клавиатура", role: .destructive) { wipe = true }.confirmationDialog("Стереть выученные слова и отменённые исправления?", isPresented: $wipe, titleVisibility: .visible) { Button("Стереть", role: .destructive) { Store.save(Memory(), "memory") } } }
+                Section { Button("Забыть всё, чему научилась клавиатура", role: .destructive) { wipe = true }.confirmationDialog("Стереть выученные слова и отменённые исправления?", isPresented: $wipe, titleVisibility: .visible) { Button("Стереть", role: .destructive) { Store.save(Memory(), "memory"); Store.wiped = Date().timeIntervalSince1970 } } }
                     footer: { Text("Словари: OpenCorpora и wordfreq (CC BY-SA), ParaCrawl (CC0).") }
-            }.navigationTitle("Настройки")
+                if let crash {
+                    Section { ShareLink("Отправить отчёт о сбое", item: crash); Button("Удалить отчёт", role: .destructive) { Store.crash = nil; self.crash = nil } } footer: { Text("Клава недавно вылетала. В отчёте только место сбоя в коде, набранного текста там нет.") }
+                }
+            }.navigationTitle("Настройки").onAppear { crash = Store.crash }
         }
     }
     private func dot(_ c: Color, _ on: Bool, _ name: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { Circle().fill(c).frame(width: 26, height: 26).overlay(Circle().stroke(Color.accentColor, lineWidth: on ? 3 : 0).padding(-4)) }.buttonStyle(.plain).frame(maxWidth: .infinity).accessibilityLabel(name) }

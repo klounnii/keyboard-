@@ -1,0 +1,49 @@
+import XCTest
+import SwiftUI
+import KlavaCore
+@testable import Klava
+
+final class ShotTests: XCTestCase {
+    var brain: Brain!, field: FakeField!
+    override func setUp() {
+        brain = Brain(frame: CGRect(x: 0, y: 0, width: 393, height: 263)); field = FakeField(); brain.target = field
+        var s = Settings(); s.keySound = false; brain.settings = s; brain.memory = Memory(); brain.keys.lang = .ru; brain.contextChanged(external: true)
+    }
+    // Снимки экранов: CI складывает их в папку, чтобы вид можно было проверить глазами.
+    private func save(_ v: UIView, _ name: String) {
+        let img = UIGraphicsImageRenderer(bounds: v.bounds, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }()).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? img.pngData()?.write(to: dir.appendingPathComponent(name + ".png"))
+    }
+    private func window() throws -> UIWindow { try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first) }
+    func testKeyboardShots() throws {
+        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.stripHeight + KeyboardView.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
+        brain.frame = host.bounds; host.addSubview(brain)
+        for dark in [false, true] {
+            host.backgroundColor = dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1); brain.systemDark = dark; let n = dark ? "dark" : "light"
+            func snap(_ s: String) { brain.flush(); host.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-\(n)-\(s)") }
+            field.before = "Добрый в"; brain.contextChanged(external: true); snap("ghost")
+            field.before = "Ну прмвет"; brain.contextChanged(external: true); snap("fix")
+            brain.keys.previewPopup("п"); snap("popup"); brain.keys.previewPopup("й"); snap("popup-top"); brain.keys.popup.isHidden = true; brain.keys.page = .numbers; snap("numbers"); brain.keys.page = .letters
+            brain.keys.lang = .en; field.before = ""; brain.contextChanged(external: true); snap("en"); brain.keys.lang = .ru
+        }
+        brain.strip.setTranslating(true, code: "en"); brain.strip.setTranslation("Hi! How are you? I think I will make it.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setTranslating(false, code: "en")
+        brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick")
+    }
+    func testAppShots() throws {
+        let w = try window(), old = w.rootViewController; defer { w.rootViewController = old }
+        for i in 0..<5 {
+            w.rootViewController = UIHostingController(rootView: RootView(tab: i).environmentObject(Model())); w.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.8)); save(w, "app-\(i)")
+            // прокрутить каждый экран до конца: все строки, ползунки и анимация должны построиться
+            for v in scrolls(w) where v.contentSize.height > v.bounds.height { for y in stride(from: 0, through: v.contentSize.height - v.bounds.height + 80, by: 240) { v.contentOffset.y = y; RunLoop.main.run(until: Date().addingTimeInterval(0.12)) } }
+            save(w, "app-\(i)-end")
+        }
+    }
+    private func scrolls(_ v: UIView) -> [UIScrollView] { ((v as? UIScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrolls) }
+    /// Настройки меняются десятки раз подряд, пока ведут ползунок, и одновременно звучат клавиши.
+    func testSettingsStorm() {
+        let m = Model(), keep = m.settings; defer { m.settings = keep }
+        for i in 0..<120 { m.settings.hue = Double(i) / 120; m.settings.saturation = 0.9; m.settings.pitch = Double(i % 10) / 10; m.settings.soundPreset = SoundEngine.presets[i % SoundEngine.presets.count].id; m.sound.play(.letter); m.sound.playFix() }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+    }
+}

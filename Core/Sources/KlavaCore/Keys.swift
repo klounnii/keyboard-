@@ -51,35 +51,38 @@ public enum Keys {
 struct KeyCosts {
     let lang: Lang
     var transposition: Float = 0.7
-    private let table: [Float]
+    private let table: [Float], sound: [Float]          // sound: только созвучия, соседей оценивает место касания
     private var spatial: [Float]?
     private static let N = Lexicon.alphabetSize
-    private static var cache: [Lang: [Float]] = [:]
+    static let base: Float = 0.3, slope: Float = 0.75
+    private static var cache: [Lang: ([Float], [Float])] = [:]
     private static let lock = NSLock()
 
     init(_ lex: Lexicon, taps: [Tap]? = nil, typed: Int = 0) {
         lang = lex.lang
         KeyCosts.lock.lock(); defer { KeyCosts.lock.unlock() }
-        if let t = KeyCosts.cache[lex.lang] { table = t } else { table = KeyCosts.build(lex); KeyCosts.cache[lex.lang] = table }
+        if let t = KeyCosts.cache[lex.lang] { (table, sound) = t } else { table = KeyCosts.build(lex, near: true); sound = KeyCosts.build(lex, near: false); KeyCosts.cache[lex.lang] = (table, sound) }
         if let taps, taps.count == typed, typed > 0 {
             var s = [Float](repeating: 9, count: typed * KeyCosts.N)
+            let near = taps.map { t in Keys.centers[lex.lang]!.values.map { Keys.distance(t, $0, lex.lang) }.min() ?? 0 }
             for (ch, c) in Keys.centers[lex.lang]! {
                 guard let code = lex.encode(String(ch))?.first else { continue }
                 for (j, t) in taps.enumerated() {
-                    let d = Keys.distance(t, c, lex.lang)
-                    s[j * KeyCosts.N + Int(code)] = min(s[j * KeyCosts.N + Int(code)], d < 1.7 ? 0.25 + 0.5 * d : 9)
+                    // насколько вероятнее палец целился в набранную клавишу, чем в эту
+                    let d = Keys.distance(t, c, lex.lang), own = near[j]
+                    s[j * KeyCosts.N + Int(code)] = min(s[j * KeyCosts.N + Int(code)], d < 1.8 ? KeyCosts.base + KeyCosts.slope * max(0, d * d - own * own) : 9)
                 }
             }
             spatial = s
         }
     }
-    private static func build(_ lex: Lexicon) -> [Float] {
+    private static func build(_ lex: Lexicon, near: Bool) -> [Float] {
         var t = [Float](repeating: 1.3, count: N * N)
         let cs = Keys.centers[lex.lang]!
         for (a, pa) in cs { for (b, pb) in cs {
             guard let i = lex.encode(String(a))?.first, let j = lex.encode(String(b))?.first else { continue }
             let d = Keys.distance(pa, pb, lex.lang)
-            let v: Float = d < 1.15 ? 0.75 : d < 1.75 ? 0.95 : 1.3
+            let v: Float = !near ? 1.3 : d < 1.15 ? 0.75 : d < 1.75 ? 0.95 : 1.3
             t[Int(i) * N + Int(j)] = min(t[Int(i) * N + Int(j)], v)
         } }
         let sound = lex.lang == .ru ? ["оа", "еи", "ий", "ыи", "зс", "дт", "бп", "гк", "вф", "жш", "шщ", "ьъ", "еэ", "цс", "яе", "чш", "яи"]
@@ -91,8 +94,8 @@ struct KeyCosts {
     }
     @inline(__always) func sub(_ typed: [UInt8], _ j: Int, _ c: UInt8) -> Float {
         let a = typed[j]; if a == c { return 0 }
-        var v = table[Int(a) * KeyCosts.N + Int(c)]
-        if let s = spatial { v = min(v, s[j * KeyCosts.N + Int(c)]) }
+        let v: Float
+        if let s = spatial { v = min(s[j * KeyCosts.N + Int(c)], sound[Int(a) * KeyCosts.N + Int(c)]) } else { v = table[Int(a) * KeyCosts.N + Int(c)] }
         return j == 0 ? v + 0.25 : v
     }
     @inline(__always) func omission(_ c: UInt8, after p: UInt8, first: Bool) -> Float { c == p ? 0.5 : first ? 1.3 : 1 }

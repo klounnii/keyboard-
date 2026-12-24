@@ -16,7 +16,7 @@ public struct Settings: Codable, Equatable, Sendable {
     // что исправлять
     public var typos = true, layout = true, split = true, join = true
     // знаки и заглавные
-    public var names = true, sentence = true, twoCaps = true, commas = true, endings = true, yo = true, doubles = true
+    public var names = true, sentence = false, twoCaps = true, commas = true, endings = true, yo = true, doubles = true
     // мои слова
     public var myWords: [String] = [], blacklist: [String] = [], shortcuts: [Shortcut] = [], readyShortcuts = false
     // отмена
@@ -31,6 +31,8 @@ public struct Settings: Codable, Equatable, Sendable {
     // переводчик
     public var translator = true, translateTo = "en", googleKey = ""
     public var modified = 0.0
+    /// Версия настроек: со второй клавиатура по умолчанию пишет с маленькой буквы.
+    public var version = 2
 
     public init() {}
 
@@ -38,7 +40,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public init(json: Data) {
         self.init()
         guard let base = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any],
-              let mine = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+              var mine = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { return }
+        if (mine["version"] as? Int ?? 1) < 2 { mine["sentence"] = false; mine["version"] = 2 }
         func decode(_ d: [String: Any]) -> Settings? {
             (try? JSONSerialization.data(withJSONObject: d)).flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
         }

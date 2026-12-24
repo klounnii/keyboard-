@@ -14,7 +14,7 @@ final class Strip: UIView {
 
     private let translate = UIButton(type: .system), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
     private let back = UIView(), effect = EffectView()
-    private var actions: [Tap?] = [nil, nil, nil], marked = -1
+    private var actions: [Tap?] = [nil, nil, nil], marked = -1, drawn = ["", "", ""]   // drawn: что уже нарисовано, чтобы не перекладывать кнопки зря
     // переводчик
     private let bar = UIView(), langButton = UIButton(type: .system), result = UIButton(type: .custom), paste = UIButton(type: .system), close = UIButton(type: .system), langs = UIScrollView()
 
@@ -74,7 +74,7 @@ final class Strip: UIView {
 
     /// undo — слово, которое можно вернуть; ghost — хвост, который допишет касание.
     func show(_ s: Suggestions, undo: String?) {
-        var titles: [NSAttributedString?] = [nil, nil, nil]; actions = [nil, nil, nil]; marked = -1
+        var titles: [NSAttributedString?] = [nil, nil, nil]; actions = [nil, nil, nil]; marked = -1; var ghost = false
         let f = UIFont.systemFont(ofSize: 17), c = style.text
         func t(_ x: String, _ a: CGFloat = 1) -> NSAttributedString { NSAttributedString(string: x, attributes: [.font: f, .foregroundColor: c.withAlphaComponent(a)]) }
         var items = Array(s.items.enumerated())
@@ -84,11 +84,11 @@ final class Strip: UIView {
             titles[1] = t(items[i].element.text); actions[1] = .item(items[i].offset); marked = 1; items.remove(at: i)
         } else if let g = s.ghost {
             let m = NSMutableAttributedString(attributedString: t(s.typed)); m.append(t(g, 0.45)); m.append(NSAttributedString(string: "  ⇥", attributes: [.font: UIFont.systemFont(ofSize: 13), .foregroundColor: c.withAlphaComponent(0.45)]))
-            titles[1] = m
-            if let i = items.firstIndex(where: { $0.element.text == s.typed + g }) { actions[1] = .item(items[i].offset); items.remove(at: i) } else { titles[1] = nil }
+            titles[1] = m; ghost = true
+            if let i = items.firstIndex(where: { $0.element.text == s.typed + g }) { actions[1] = .item(items[i].offset); items.remove(at: i) } else { titles[1] = nil; ghost = false }
         }
         for k in [1, 0, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); titles[k] = t(i.element.text); actions[k] = .item(i.offset) }
-        for (i, b) in slots.enumerated() { b.setAttributedTitle(titles[i], for: .normal); b.isHidden = translating || (i == 1 && effect.playing) }
+        for (i, b) in slots.enumerated() { let k = titles[i].map { "\($0.string)|\(ghost && i == 1)|\(style.dark)" } ?? ""; if drawn[i] != k { drawn[i] = k; b.setAttributedTitle(titles[i], for: .normal) }; b.isHidden = translating || (i == 1 && effect.playing) }
         back.isHidden = marked < 0 || translating || effect.playing; lines.forEach { $0.isHidden = translating }
         let quiet = invites && !translating && !effect.playing; invite.isHidden = !quiet; translate.isHidden = quiet || translating || !showsTranslate
         if quiet { slots.forEach { $0.isHidden = true }; lines.forEach { $0.isHidden = true }; back.isHidden = true }
@@ -102,8 +102,10 @@ final class Strip: UIView {
         translating = on; bar.isHidden = !on; if on { invite.isHidden = true }; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
         langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод появится здесь", ready: false); setCode(code)
     }
+    /// Синяя галочка у готового перевода: коснись, и он встанет вместо текста.
+    private static let insertIcon = UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))?.withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
     func setCode(_ c: String) { langButton.setTitle("→ " + c.prefix(2).uppercased(), for: .normal) }
-    func setTranslation(_ s: String, ready: Bool) { result.setTitle(s, for: .normal); result.alpha = ready ? 1 : 0.55; result.isEnabled = ready; result.setTitleColor(style.text, for: .disabled) }
+    func setTranslation(_ s: String, ready: Bool) { result.setTitle(s, for: .normal); result.setImage(ready ? Strip.insertIcon : nil, for: .normal); result.alpha = ready ? 1 : 0.55; result.isEnabled = ready; result.setTitleColor(style.text, for: .disabled) }
 }
 
 /// Анимации исправленного слова: блик, дух, волна, сияние, искры.
@@ -114,10 +116,11 @@ final class EffectView: UIView {
         var h = (s.hue + shift * s.spread * 0.3).truncatingRemainder(dividingBy: 1); if h < 0 { h += 1 }
         return UIColor(hue: h, saturation: s.saturation, brightness: 1, alpha: 1)
     }
-    func stop() { token += 1; playing = false; layer.sublayers?.forEach { $0.removeFromSuperlayer() }; subviews.forEach { $0.removeFromSuperview() } }
+    func stop() { token += 1; playing = false; subviews.forEach { $0.removeFromSuperview() } }
 
     func play(_ word: String, from old: String, _ s: Settings, base: UIColor, fontSize: CGFloat = 17, done: (() -> Void)? = nil) {
-        stop(); playing = true; let mine = token, T = max(0.25, s.speed), font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
+        stop(); guard bounds.width > 20, bounds.height > 5, !word.isEmpty else { done?(); return }
+        playing = true; let mine = token, T = max(0.25, s.speed), font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
         let chars = word.map(String.init), sizes = chars.map { ($0 as NSString).size(withAttributes: [.font: font]).width }
         let total = sizes.reduce(0, +), scale = min(1, (bounds.width - 10) / max(1, total)); var x = (bounds.width - total * scale) / 2
         let radius = 3 + 14 * s.glowSize
@@ -127,7 +130,7 @@ final class EffectView: UIView {
             func add(_ path: String, _ v: [Any], _ k: [NSNumber]? = nil, delay: Double = 0, dur: Double = 1) {
                 let a = CAKeyframeAnimation(keyPath: path); a.values = v; a.keyTimes = k; a.duration = T * dur; a.beginTime = CACurrentMediaTime() + T * delay; a.fillMode = .both; l.layer.add(a, forKey: path)
             }
-            func tinted(_ delay: Double, _ dur: Double) { UIView.transition(with: l, duration: T * dur * 0.3, options: .transitionCrossDissolve) { l.textColor = tint }
+            func tinted(_ delay: Double, _ dur: Double) { guard s.saturation > 0.03 else { return }; UIView.transition(with: l, duration: T * dur * 0.3, options: .transitionCrossDissolve) { l.textColor = tint }
                 DispatchQueue.main.asyncAfter(deadline: .now() + T * (delay + dur * 0.6)) { UIView.transition(with: l, duration: T * 0.35, options: .transitionCrossDissolve) { l.textColor = base } } }
             l.layer.shadowColor = tint.cgColor; l.layer.shadowOffset = .zero; l.layer.shadowRadius = radius
             switch s.effect {

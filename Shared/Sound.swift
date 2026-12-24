@@ -26,7 +26,12 @@ final class SoundEngine {
     ]
     enum Key { case letter, delete, modifier, low }
 
-    private let engine = AVAudioEngine(), queue = DispatchQueue(label: "klava.sound")
+    // engine, players, буферы и settings живут только в очереди queue; live читает главный поток
+    private lazy var engine = AVAudioEngine()
+    private let queue = DispatchQueue(label: "klava.sound", qos: .userInteractive)
+    private var live = Settings(), setup: DispatchWorkItem?
+    /// Без «Полного доступа» системный звук недоступен и только тормозит, поэтому щёлкаем штатным способом.
+    var restricted = false
     private var players: [AVAudioPlayerNode] = [], next = 0
     private var normal: [AVAudioPCMBuffer] = [], low: [AVAudioPCMBuffer] = [], chime: AVAudioPCMBuffer?
     private var settings = Settings(), running = false
@@ -36,13 +41,15 @@ final class SoundEngine {
     private static func signature(_ s: Settings) -> String { "\(s.soundPreset)|\(s.pitch)|\(s.length)|\(s.liveliness)|\(s.customSound ?? "")" }
 
     func configure(_ s: Settings) {
-        queue.async { [self] in
+        live = s; setup?.cancel()
+        let w = DispatchWorkItem { [self] in
             let fresh = normal.isEmpty || SoundEngine.signature(s) != SoundEngine.signature(settings)
             settings = s
             if s.soundPreset != "apple", fresh { render() }
-            if chime == nil { chime = buffer(SoundEngine.chimeSamples()) }
+            if s.fixSound, chime == nil { chime = buffer(SoundEngine.chimeSamples()) }
             if (s.keySound && s.soundPreset != "apple") || s.fixSound { start() } else { halt() }
         }
+        setup = w; queue.async(execute: w)
     }
     func stop() { queue.async { self.halt() } }
 
@@ -53,23 +60,22 @@ final class SoundEngine {
         try? AVAudioSession.sharedInstance().setActive(true)
         if players.isEmpty { for _ in 0..<6 { let p = AVAudioPlayerNode(); engine.attach(p); engine.connect(p, to: engine.mainMixerNode, format: format); players.append(p) } }
         engine.prepare()
-        do { try engine.start(); players.forEach { $0.play() }; running = true } catch { running = false }
+        do { try engine.start(); running = engine.isRunning; if running { players.forEach { $0.play() } } } catch { running = false }
     }
-    private func halt() { if engine.isRunning { engine.stop() }; running = false }
+    private func halt() { guard !players.isEmpty else { return }; if engine.isRunning { engine.stop() }; running = false }
 
     func play(_ k: Key) {
-        guard settings.keySound else { return }
-        if settings.soundPreset == "apple" {
-            AudioServicesPlaySystemSound(k == .delete ? 1155 : k == .letter ? 1104 : 1156); return
-        }
+        guard live.keySound else { return }
+        if restricted { UIDevice.current.playInputClick(); return }
+        if live.soundPreset == "apple" { queue.async { AudioServicesPlaySystemSound(k == .delete ? 1155 : k == .letter ? 1104 : 1156) }; return }
         queue.async { [self] in
             if !engine.isRunning { start() }
             let set = settings.lowSpace && k != .letter ? low : normal
             if running, let b = set.randomElement() { fire(b) }
         }
     }
-    func playFix() { guard settings.fixSound else { return }; queue.async { [self] in if !engine.isRunning { start() }; if running, let c = chime { fire(c) } } }
-    private func fire(_ b: AVAudioPCMBuffer) { let p = players[next]; next = (next + 1) % players.count; p.scheduleBuffer(b, at: nil, options: .interrupts); if !p.isPlaying { p.play() } }
+    func playFix() { guard live.fixSound, !restricted else { return }; queue.async { [self] in if !engine.isRunning { start() }; if running, let c = chime { fire(c) } } }
+    private func fire(_ b: AVAudioPCMBuffer) { guard engine.isRunning, !players.isEmpty else { return }; let p = players[next]; next = (next + 1) % players.count; p.scheduleBuffer(b, at: nil, options: .interrupts); if !p.isPlaying { p.play() } }
 
     // MARK: синтез
     private func render() {
@@ -116,9 +122,11 @@ final class SoundEngine {
     }
     private static func chimeSamples() -> [Float] {
         let n = Int(rate * 0.55)
-        return normalize((0..<n).map { i in
+        return normalize((0..<n).map { i -> Float in
             let t = Double(i) / rate
-            return Float([(2093.0, 0.16, 1.0), (3136, 0.11, 0.5), (5274, 0.06, 0.3)].reduce(0) { $0 + sin(2 * .pi * $1.0 * t) * $1.2 * exp(-t / $1.1) } * min(1, t / 0.001) * (1 - Double(i) / Double(n)))
+            let tones: [(f: Double, d: Double, a: Double)] = [(2093, 0.16, 1), (3136, 0.11, 0.5), (5274, 0.06, 0.3)]; var s = 0.0
+            for o in tones { s += sin(2 * Double.pi * o.f * t) * o.a * exp(-t / o.d) }
+            return Float(s * min(1, t / 0.001) * (1 - Double(i) / Double(n)))
         }, 0.35)
     }
     /// Свой звук: обрезается тишина в начале, длина до 0,6 с, громкость выравнивается.

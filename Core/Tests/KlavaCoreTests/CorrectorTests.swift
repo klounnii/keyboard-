@@ -4,8 +4,9 @@ import XCTest
 final class CorrectorTests: XCTestCase {
     static let res = ProcessInfo.processInfo.environment["KLAVA_RES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources").standardized.path
     static let ru = Lexicon(path: res + "/ru.klx", lang: .ru)!, en = Lexicon(path: res + "/en.klx", lang: .en)!
+    static let commas = Commas(path: res + "/commas.bin")!
     var c: Corrector!
-    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en) }
+    override func setUp() { c = Corrector(ru: Self.ru, en: Self.en, commas: Self.commas) }
 
     /// Печатает текст посимвольно, как это делает клавиатура.
     func type(_ s: String) -> String {
@@ -22,9 +23,9 @@ final class CorrectorTests: XCTestCase {
     func check(_ a: String, _ b: String, line: UInt = #line) { XCTAssertEqual(type(a + " "), b + " ", line: line) }
 
     func testLayout() {
-        check("ghbdtn", "Привет"); check("ghbdtn rfr ltkf", "Привет как дела"); check("Привет как ltkf", "Привет как дела")
-        check("руддщ", "Hello"); check("hf,jnf", "Работа"); check("я d vjcrdt", "Я в Москве")
-        check("смотрю youtube", "Смотрю youtube"); check("ок google", "Ок google"); check("hello how are you", "Hello how are you")
+        check("ghbdtn", "привет"); check("ghbdtn rfr ltkf", "привет, как дела"); check("Привет как ltkf", "Привет, как дела")
+        check("руддщ", "hello"); check("hf,jnf", "работа"); check("я d vjcrdt", "я в Москве")
+        check("смотрю youtube", "смотрю youtube"); check("ок google", "ок google"); check("hello how are you", "hello how are you")
     }
     func testLayoutByTouch() {
         // слово «привет» вслепую на английской раскладке айфона: берём координаты русских клавиш
@@ -34,37 +35,62 @@ final class CorrectorTests: XCTestCase {
         XCTAssertEqual(c.commit("ну " + typed, taps: taps)?.shown, "привет")
     }
     func testTypos() {
-        check("прмвет", "Привет"); check("я думаб", "Я думаю"); check("завтар приду", "Завтра приду"); check("зделать", "Сделать")
-        check("это прекрассно", "Это прекрасно"); check("поехалиии", "Поехали"); check("helllo wrold", "Hello world"); check("i dont know", "I don't know")
-        check("спосибо большое", "Спасибо большое"); check("вообщем", "В общем")
+        check("прмвет", "привет"); check("я думаб", "я думаю"); check("завтар приду", "завтра приду"); check("зделать", "сделать")
+        check("это прекрассно", "это прекрасно"); check("поехалиии", "поехали"); check("helllo wrold", "hello world"); check("i dont know", "I don't know")
+        check("спосибо большое", "спасибо большое"); check("вообщем", "в общем")
     }
     func testSpaces() {
-        check("привет какдела", "Привет как дела"); check("незнаю", "Не знаю"); check("я при вет", "Я привет"); check("спокойнойночи", "Спокойной ночи")
+        check("привет какдела", "привет, как дела"); check("незнаю", "не знаю"); check("я при вет", "я привет"); check("спокойнойночи", "спокойной ночи")
     }
     func testPunctuation() {
-        check("думаю что успею", "Думаю, что успею"); check("хочу но не могу", "Хочу, но не могу"); check("дом в котором я живу", "Дом, в котором я живу")
-        check("не пойду потому что устал", "Не пойду, потому что устал"); check("приду если смогу", "Приду, если смогу"); check("человек который смеётся", "Человек, который смеётся")
-        check("потому что так", "Потому что так"); check("ни за что", "Ни за что"); check("что если так", "Что если так"); check("и что", "И что"); check("а что", "А что")
-        check("думаю, что да", "Думаю, что да"); check("рад что ты тут", "Рад, что ты тут"); check("дело в том что", "Дело в том, что")
+        check("думаю что успею", "думаю, что успею"); check("хочу но не могу", "хочу, но не могу"); check("дом в котором я живу", "дом, в котором я живу")
+        check("не пойду потому что устал", "не пойду, потому что устал"); check("приду если смогу", "приду, если смогу"); check("человек который смеётся", "человек, который смеётся")
+        check("потому что так", "потому что так"); check("ни за что", "ни за что"); check("что если так", "что если так"); check("и что", "и что"); check("а что", "а что")
+        check("думаю, что да", "думаю, что да"); check("рад что ты тут", "рад, что ты тут"); check("дело в том что", "дело в том, что")
     }
     func testCapitals() {
-        check("саша звонил", "Саша звонил"); check("вчера саша звонил", "Вчера Саша звонил"); check("живу в москве", "Живу в Москве"); check("ПРивет", "Привет")
-        check("да. нет", "Да. Нет"); check("и т.д. и", "И т.д. и"); check("моя вера", "Моя вера"); check("еду в сша", "Еду в США"); check("НАДО СРОЧНО", "НАДО СРОЧНО")
+        check("саша звонил", "Саша звонил"); check("вчера саша звонил", "вчера Саша звонил"); check("живу в москве", "живу в Москве"); check("ПРивет", "Привет")
+        check("моя вера", "моя вера"); check("еду в сша", "еду в США"); check("НАДО СРОЧНО", "НАДО СРОЧНО")
     }
     func testEndings() {
-        check("он приехала", "Он приехал"); check("она пришел", "Она пришла"); check("это ихний дом", "Это их дом"); check("они ушел", "Они ушли"); check("он не пришла", "Он не пришёл")
-        check("он могла", "Он мог"); check("хочу учится", "Хочу учиться"); check("она смеялся", "Она смеялась"); check("он пришёл", "Он пришёл"); check("он учится", "Он учится")
+        check("он приехала", "он приехал"); check("она пришел", "она пришла"); check("это ихний дом", "это их дом"); check("они ушел", "они ушли"); check("он не пришла", "он не пришёл")
+        check("он могла", "он мог"); check("хочу учится", "хочу учиться"); check("она смеялся", "она смеялась"); check("он пришёл", "он пришёл"); check("он учится", "он учится")
     }
-    func testKeepLower() { XCTAssertNil(c.commit("да", keepLower: true)); XCTAssertEqual(c.commit("да")?.shown, "Да") }
-    func testYo() { check("еще зеленый", "Ещё зелёный"); check("все хорошо", "Все хорошо"); check("всё хорошо", "Всё хорошо"); check("ёлка", "Ёлка") }
-    func testDoubles() { check("иду в в магазин", "Иду в магазин"); check("очень очень", "Очень очень"); check("да да", "Да да") }
+    func testSentenceCapitals() {
+        XCTAssertNil(c.commit("да")); check("да. нет! ну", "да. нет! ну"); XCTAssertEqual(c.suggest("", lang: .ru).items.first?.text, "привет")
+        c.settings.sentence = true
+        XCTAssertNil(c.commit("да", keepLower: true)); XCTAssertEqual(c.commit("да")?.shown, "Да"); check("да. нет", "Да. Нет"); check("и т.д. и", "И т.д. и")
+    }
+    func testOldSettingsSwitchToLowercaseOnce() {
+        XCTAssertFalse(Settings(json: Data(#"{"sentence":true,"hue":0.3}"#.utf8)).sentence)
+        var s = Settings(); s.sentence = true; XCTAssertTrue(Settings(json: s.json).sentence)
+    }
+    func testChatCommas() {
+        for t in ["привет, как дела", "слушай, а ты где", "я думаю, что он не прав", "не знаю, что делать", "если хочешь, приходи", "когда освободишься, позвони мне", "кстати, я купил новый телефон", "мам, я скоро буду",
+                  "короче, я сегодня не приду", "не переживай, все получится", "спасибо, что помог", "может быть, завтра увидимся", "я спросил, где он", "вообще не понимаю, зачем это нужно", "это лучший фильм, который я видел"] { check(t.replacingOccurrences(of: ",", with: ""), t) }
+        for t in ["ну ты и тип", "и что мне теперь делать", "я так и думал", "он как всегда опоздал", "я люблю тебя", "что делаешь", "ты лучше всех", "зайди в магазин и купи воды", "жду тебя дома", "как дела", "я не могу говорить", "ты где"] { check(t, t) }
+    }
+    /// Палец целится в букву, но попадает рядом: учитываем место касания.
+    func testTouches() {
+        func tap(_ aim: String, _ miss: [Int: Float]) -> (String, [Tap]) {
+            let t = aim.enumerated().map { i, ch -> Tap in let m = Keys.centers[.ru]![ch]!; return Tap(x: m.x + (miss[i] ?? 0) / 11, y: m.y) }
+            return (String(t.map { Keys.nearest($0, .ru) }), t)
+        }
+        for (before, aim, miss) in [("я ", "не", [0: Float(0.6)]), ("потому ", "что", [0: -0.6]), ("как ", "ты", [1: -0.6]), ("я ", "тебя", [0: 0.6, 2: 0.6])] {
+            let (w, taps) = tap(aim, miss); XCTAssertNotEqual(w, aim); XCTAssertEqual(c.commit(before + w, taps: taps)?.shown, aim, w)
+        }
+        for w in ["тг", "лс", "кпк", "вк", "ну", "то", "ж"] { let (x, taps) = tap(w, [:]); XCTAssertEqual(x, w); XCTAssertNil(c.commit("это " + w, taps: taps), w) }
+    }
+    func testRude() { XCTAssertNil(c.commit("ну заебись")); XCTAssertEqual(c.commit("купи хоеб")?.shown, "хлеб") }
+    func testYo() { check("еще зеленый", "ещё зелёный"); check("все хорошо", "все хорошо"); check("всё хорошо", "всё хорошо"); check("ёлка", "ёлка") }
+    func testDoubles() { check("иду в в магазин", "иду в магазин"); check("очень очень", "очень очень"); check("да да", "да, да") }
     func testShortcuts() {
-        c.settings.shortcuts = [Shortcut("кд", "как дела")]; check("привет кд", "Привет как дела"); check("Кд", "Как дела")
-        c.settings.readyShortcuts = true; check("ну спс", "Ну спасибо")
+        c.settings.shortcuts = [Shortcut("кд", "как дела")]; check("привет кд", "привет, как дела"); check("Кд", "Как дела")
+        c.settings.readyShortcuts = true; check("ну спс", "ну спасибо")
     }
     func testMyWordsAndBlacklist() {
-        c.settings.myWords = ["АксельТех"]; check("это аксельтех", "Это АксельТех")
-        c.settings.blacklist = ["прмвет"]; check("ну прмвет", "Ну прмвет")
+        c.settings.myWords = ["АксельТех"]; check("это аксельтех", "это АксельТех")
+        c.settings.blacklist = ["прмвет"]; check("ну прмвет", "ну прмвет")
     }
     func testRejectAndPause() {
         let e = c.commit("ну поехалиии")!; XCTAssertEqual(e.shown, "поехали"); XCTAssertEqual(e.removed, "ии")
@@ -76,12 +102,12 @@ final class CorrectorTests: XCTestCase {
         check("Купил iPhone и рад", "Купил iPhone и рад"); check("Это кринж", "Это кринж")
     }
     func testToggles() {
-        c.settings.commas = false; check("думаю что успею", "Думаю что успею")
-        c.settings.yo = false; check("еще", "Еще"); c.settings.names = false; check("в москве", "В москве")
+        c.settings.commas = false; check("думаю что успею", "думаю что успею")
+        c.settings.yo = false; check("еще", "еще"); c.settings.names = false; check("в москве", "в москве")
     }
     func testSuggestions() {
         let s = c.suggest("Добрый в", lang: .ru); XCTAssertEqual(s.ghost, "ечер", "\(s)")
-        XCTAssertEqual(c.suggest("ghbdtn", lang: .en).items.first?.text, "Привет")
+        XCTAssertEqual(c.suggest("ghbdtn", lang: .en).items.first?.text, "привет")
         XCTAssertTrue(c.suggest("Привет, прогр", lang: .ru).items.contains { $0.text.hasPrefix("програм") })
         XCTAssertFalse(c.suggest("Спокойной ", lang: .ru).items.isEmpty)
         XCTAssertEqual(c.suggest("Живу в Моск", lang: .ru).ghost, "ве")
@@ -98,7 +124,9 @@ final class CorrectorTests: XCTestCase {
         XCTAssertEqual(Translator.parse(Data(#"{"data":{"translations":[{"translatedText":"Hi"}]}}"#.utf8)), "Hi")
         XCTAssertNil(Translator.parse(Data("<html>".utf8)))
         XCTAssertEqual(Translator.target(for: "Привет", chosen: "de"), "de"); XCTAssertEqual(Translator.target(for: "Hello", chosen: "de"), "ru"); XCTAssertEqual(Translator.target(for: "Привет", chosen: "ru"), "en")
-        XCTAssertEqual(String(data: Translator.request("a&b+ц", to: "en").httpBody!, encoding: .utf8), "q=a%26b%2B%D1%86")
+        XCTAssertEqual(Translator.parse(Data(#"[["Hi, how are you","ru"]]"#.utf8)), "Hi, how are you"); XCTAssertEqual(Translator.parse(Data(#"["Ich liebe dich"]"#.utf8)), "Ich liebe dich"); XCTAssertNil(Translator.parse(Data("[]".utf8)))
+        let r = Translator.requests("a&b+ц", to: "en"); XCTAssertEqual(r.count, 3); for x in r { XCTAssertEqual(String(data: x.httpBody!, encoding: .utf8), "q=a%26b%2B%D1%86") }
+        XCTAssertEqual(Translator.requests("a", to: "en", key: "k").first?.value(forHTTPHeaderField: "X-Goog-Api-Key"), "k")
     }
     func testFuzzySearchMatchesBruteForce() {
         // поиск по дереву не должен терять слова: сверяем со всеми заменами одной буквы

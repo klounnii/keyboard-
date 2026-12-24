@@ -10,7 +10,7 @@ A=build/Payload/Klava.app
 codesign -f -s - --entitlements Keyboard/Keyboard.entitlements "$A/PlugIns/KlavaKeyboard.appex"
 codesign -f -s - --entitlements App/Klava.entitlements "$A"
 codesign -d --entitlements - "$A/PlugIns/KlavaKeyboard.appex" 2>&1 | grep -q group.com.klava.keys
-test -f "$A/PlugIns/KlavaKeyboard.appex/ru.klx"
+test -f "$A/PlugIns/KlavaKeyboard.appex/ru.klx" && test -f "$A/PlugIns/KlavaKeyboard.appex/commas.bin"
 (cd build && zip -qry Klava.ipa Payload)
 ls -la build/Klava.ipa
-unzip -l build/Klava.ipa | awk '{print $1, $4}' | grep -E "klx|Info.plist|/Klava$|/KlavaKeyboard$|Assets.car"
+unzip -l build/Klava.ipa | awk '{print $1, $4}' | grep -E "klx|commas|Info.plist|/Klava$|/KlavaKeyboard$|Assets.car"

@@ -5,35 +5,52 @@ final class RootInput: UIInputView, UIInputViewAudioFeedback { var enableInputCl
 
 final class KeyboardViewController: UIInputViewController, TextTarget {
     private var brain: Brain!
-    private var height: NSLayoutConstraint!, own = 0
+    private var tall: NSLayoutConstraint!, body: NSLayoutConstraint!   // высота окна клавиатуры и самих клавиш с полоской
 
     override func loadView() { view = RootInput(frame: .zero, inputViewStyle: .keyboard); inputView = view as? UIInputView; inputView?.allowsSelfSizing = true }
     override func viewDidLoad() {
-        super.viewDidLoad()
+        super.viewDidLoad(); Store.watchExceptions()
         brain = Brain(); brain.target = self; brain.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(brain)
-        height = view.heightAnchor.constraint(equalToConstant: 261); height.priority = .init(999)
-        NSLayoutConstraint.activate([brain.leadingAnchor.constraint(equalTo: view.leadingAnchor), brain.trailingAnchor.constraint(equalTo: view.trailingAnchor), brain.topAnchor.constraint(equalTo: view.topAnchor), brain.bottomAnchor.constraint(equalTo: view.bottomAnchor), height])
+        // Высота верна с первого кадра. Клавиши прижаты к нижнему безопасному краю и не растягиваются, пока окно открывается,
+        // поэтому не уезжают под системные кнопки глобуса и микрофона.
+        let h = content(UIScreen.main.bounds.width), safe = view.safeAreaLayoutGuide
+        tall = view.heightAnchor.constraint(equalToConstant: h); tall.priority = .init(999); body = brain.heightAnchor.constraint(equalToConstant: h)
+        NSLayoutConstraint.activate([brain.leadingAnchor.constraint(equalTo: safe.leadingAnchor), brain.trailingAnchor.constraint(equalTo: safe.trailingAnchor), brain.bottomAnchor.constraint(equalTo: safe.bottomAnchor), body, tall])
         brain.onSystemKeyboards = { [weak self] in self?.advanceToNextInputMode() }
     }
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.reload(); traits(); brain.contextChanged(external: true); resize() }
-    override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); resize(); traits(); brain.contextChanged(external: true) }
-    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.persist(); brain.sound.stop() }
-    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
-    private func resize() {
-        let w = view.bounds.width; guard w > 0 else { return }
-        let h = Brain.stripHeight + KeyboardView.height(width: w, compact: traitCollection.verticalSizeClass == .compact)
-        if height.constant != h { height.constant = h }
+    override func viewWillAppear(_ a: Bool) {
+        super.viewWillAppear(a); brain.hasNetwork = hasFullAccess; brain.needsGlobe = needsInputModeSwitchKey; brain.closePanel(); brain.reload(); traits(); field(); brain.contextChanged(external: true); resize()
     }
-    override func traitCollectionDidChange(_ p: UITraitCollection?) { super.traitCollectionDidChange(p); traits() }
+    override func viewDidAppear(_ a: Bool) {
+        super.viewDidAppear(a); resize(); traits(); brain.contextChanged(external: true)
+        // Система придерживает касания у краёв экрана, из-за этого «й», «ф» и «х» срабатывали с задержкой.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+    }
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right, .bottom] }
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.persist(wait: true); brain.sound.stop() }
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
+    override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
+    private func content(_ w: CGFloat) -> CGFloat { Brain.stripHeight + KeyboardView.height(width: w, compact: traitCollection.verticalSizeClass == .compact) }
+    private func resize() {
+        guard view.bounds.width > 0 else { return }
+        let h = content(view.bounds.width), full = h + view.safeAreaInsets.bottom
+        if body.constant != h { body.constant = h }
+        if tall.constant != full { tall.constant = full }
+    }
+    override func traitCollectionDidChange(_ p: UITraitCollection?) { super.traitCollectionDidChange(p); if brain != nil { traits(); resize() } }
 
+    /// Один раз при открытии: язык и страница под тип поля. Дальше их меняет сам человек.
+    private func field() {
+        let t = textDocumentProxy.keyboardType ?? .default
+        if [.URL, .emailAddress].contains(t) { brain.keys.lang = .en }
+        brain.keys.page = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation].contains(t) ? .numbers : .letters
+    }
     private func traits() {
         let p = textDocumentProxy
         brain.systemDark = p.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
         let address = [.URL, .emailAddress, .webSearch, .asciiCapable, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(p.keyboardType ?? .default)
         brain.raw = p.autocorrectionType == .no || (address && p.keyboardType != .webSearch) || p.isSecureTextEntry == true
         brain.capitalization = address ? .none : p.autocapitalizationType ?? .sentences
-        if [.URL, .emailAddress].contains(p.keyboardType ?? .default) { brain.keys.lang = .en }
-        if [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation].contains(p.keyboardType ?? .default) { brain.keys.page = .numbers }
         let t: (String, Bool)
         switch p.returnKeyType ?? .default {
         case .go: t = ("Перейти", true); case .search, .google, .yahoo: t = ("Найти", true); case .send: t = ("Отправить", true); case .done: t = ("Готово", true)
@@ -54,7 +71,13 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     var before: String { textDocumentProxy.documentContextBeforeInput ?? "" }
     var after: String { textDocumentProxy.documentContextAfterInput ?? "" }
     var selected: String? { textDocumentProxy.selectedText }
-    func insert(_ s: String) { stamp = CACurrentMediaTime(); textDocumentProxy.insertText(s); seen = before }
-    func deleteBackward() { stamp = CACurrentMediaTime(); textDocumentProxy.deleteBackward(); seen = before }
-    func move(_ n: Int) { stamp = CACurrentMediaTime(); textDocumentProxy.adjustTextPosition(byCharacterOffset: n); seen = before }
+    func insert(_ s: String) { textDocumentProxy.insertText(s); mine() }
+    func deleteBackward() { textDocumentProxy.deleteBackward(); mine() }
+    func move(_ n: Int) { textDocumentProxy.adjustTextPosition(byCharacterOffset: n); mine() }
+    private var marking = false
+    /// Это изменение наше. Текст запоминаем один раз после всех правок, а не на каждый стёртый символ.
+    private func mine() {
+        stamp = CACurrentMediaTime(); guard !marking else { return }; marking = true
+        DispatchQueue.main.async { [weak self] in guard let self else { return }; self.marking = false; self.seen = self.before }
+    }
 }

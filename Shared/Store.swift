@@ -37,11 +37,24 @@ enum Store {
         if shared != nil { UserDefaults.standard.set(d, forKey: key) }
     }
 
-    static func dictionary(_ l: Lang) -> Lexicon? {
-        let name = l.rawValue
-        let places = [Bundle.main.url(forResource: name, withExtension: "klx"),
-                      Bundle.main.builtInPlugInsURL?.appendingPathComponent("KlavaKeyboard.appex/\(name).klx")]
-        for case let u? in places { if let x = Lexicon(path: u.path, lang: l) { return x } }
-        return nil
+    /// Когда в приложении нажали «Забыть всё»: клавиатура сверяется и тоже забывает.
+    static var wiped: Double {
+        get { max(shared?.double(forKey: "wiped") ?? 0, UserDefaults.standard.double(forKey: "wiped")) }
+        set { shared?.set(newValue, forKey: "wiped"); UserDefaults.standard.set(newValue, forKey: "wiped") }
     }
+
+    /// Последний сбой приложения или клавиатуры. Лежит на телефоне, пока его не отправят вручную.
+    static var crash: String? {
+        get { shared?.string(forKey: "crash") ?? UserDefaults.standard.string(forKey: "crash") }
+        set { shared?.set(newValue, forKey: "crash"); UserDefaults.standard.set(newValue, forKey: "crash") }
+    }
+    static func watchExceptions() {
+        NSSetUncaughtExceptionHandler { e in Store.crash = "\(Bundle.main.bundleIdentifier ?? "")\n\(e.name.rawValue): \(e.reason ?? "")\n" + e.callStackSymbols.joined(separator: "\n") }
+    }
+
+    private static func resource(_ name: String) -> [String] {
+        [Bundle.main.bundleURL.appendingPathComponent(name), Bundle.main.builtInPlugInsURL?.appendingPathComponent("KlavaKeyboard.appex/\(name)")].compactMap { $0?.path }
+    }
+    static func dictionary(_ l: Lang) -> Lexicon? { for p in resource(l.rawValue + ".klx") { if let x = Lexicon(path: p, lang: l) { return x } }; return nil }
+    static func commas() -> Commas? { for p in resource("commas.bin") { if let x = Commas(path: p) { return x } }; return nil }
 }

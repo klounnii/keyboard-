@@ -1,4 +1,5 @@
 import SwiftUI
+import MetricKit
 import KlavaCore
 
 @main struct KlavaApp: App {
@@ -19,11 +20,21 @@ final class Model: ObservableObject {
         guard let l = Store.dictionary(.ru) else { return ["привет", "как", "дела", "сегодня", "хорошо"] }
         return (0..<l.count).filter { l.zipf($0) > 4.9 && !l.flags($0).contains(.proper) && !l.flags($0).contains(.weak) }.map { l.word($0, yo: true) }.filter { $0.count > 1 && $0.count < 11 }
     }()
-    init() { sound.configure(settings) }
+    init() { sound.configure(settings); Store.watchExceptions(); CrashReports.shared.start() }
     func reload() { let s = Store.settings(); if s.modified > settings.modified { settings = s }; stats = Store.load("stats", Stats()) }
     var enabled: Bool { (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String] ?? []).contains { $0.hasPrefix((Bundle.main.bundleIdentifier ?? "com.klava.keys") + ".") } }
     var rating: Int { runs.isEmpty ? 0 : runs.suffix(10).map(\.score).reduce(0, +) / min(10, runs.count) }
     func add(_ r: Run, misses m: [String: Int]) { runs.append(r); runs = Array(runs.suffix(200)); misses.merge(m, uniquingKeysWith: +); Store.save(runs, "runs"); Store.save(misses, "misses") }
+}
+
+/// iOS сама присылает приложению описание его прошлых сбоев. Храним последнее на телефоне, чтобы можно было отправить.
+final class CrashReports: NSObject, MXMetricManagerSubscriber {
+    static let shared = CrashReports()
+    func start() { MXMetricManager.shared.add(self) }
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        guard let c = payloads.flatMap({ $0.crashDiagnostics ?? [] }).last, let t = String(data: c.jsonRepresentation(), encoding: .utf8) else { return }
+        DispatchQueue.main.async { Store.crash = t }
+    }
 }
 
 struct Run: Codable, Identifiable {

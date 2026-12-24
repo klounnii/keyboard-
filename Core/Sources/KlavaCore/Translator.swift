@@ -16,23 +16,32 @@ public enum Translator {
         let ru = text.unicodeScalars.filter { (0x400...0x45F).contains($0.value) }.count, all = text.unicodeScalars.filter { $0.properties.isAlphabetic }.count
         return ru * 2 > all ? (chosen == "ru" ? "en" : chosen) : "ru"
     }
-    public static func request(_ text: String, to: String, key: String = "") -> URLRequest {
-        var c = URLComponents(string: key.isEmpty ? "https://translate.googleapis.com/translate_a/single" : "https://translation.googleapis.com/language/translate/v2")!
-        c.queryItems = key.isEmpty ? [.init(name: "client", value: "gtx"), .init(name: "sl", value: "auto"), .init(name: "tl", value: to), .init(name: "dt", value: "t")] : nil
-        var r = URLRequest(url: c.url!, timeoutInterval: 10); r.httpMethod = "POST"
+    /// Запросы по очереди: если первый адрес не ответил или вернул проверку «я не робот», пробуем следующий.
+    public static func requests(_ text: String, to: String, key: String = "") -> [URLRequest] {
         var ok = CharacterSet.alphanumerics; ok.insert(charactersIn: "-._~")
         let q = text.addingPercentEncoding(withAllowedCharacters: ok) ?? ""
-        r.httpBody = Data((key.isEmpty ? "q=\(q)" : "q=\(q)&target=\(to)&format=text").utf8)
-        r.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
-        if !key.isEmpty { r.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key") }
-        return r
+        func post(_ url: String, _ body: String) -> URLRequest {
+            var r = URLRequest(url: URL(string: url)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6); r.httpMethod = "POST"
+            r.httpBody = Data(body.utf8); r.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
+            return r
+        }
+        var out: [URLRequest] = []
+        if !key.isEmpty {
+            var r = post("https://translation.googleapis.com/language/translate/v2", "q=\(q)&target=\(to)&format=text")
+            r.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key"); out.append(r)
+        }
+        out.append(post("https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=\(to)", "q=\(q)"))
+        out.append(post("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=\(to)&dt=t", "q=\(q)"))
+        out.append(post("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=\(to)", "q=\(q)"))
+        return out
     }
+    /// Понимает все форматы ответа: `[["Hi","ru"]]`, `["Hi"]`, `[[["Hi","привет"],…],…]` и официальный.
     public static func parse(_ d: Data) -> String? {
         guard let j = try? JSONSerialization.jsonObject(with: d) else { return nil }
-        if let a = j as? [Any], let parts = a.first as? [Any] {
-            let s = parts.compactMap { ($0 as? [Any])?.first as? String }.joined(); return s.isEmpty ? nil : s
-        }
-        let t = (((j as? [String: Any])?["data"] as? [String: Any])?["translations"] as? [[String: Any]])?.first?["translatedText"] as? String
-        return t
+        var s: String?
+        if let a = j as? [Any], let f = a.first {
+            if let t = f as? String { s = t } else if let p = f as? [Any] { s = p.first as? String ?? p.compactMap { ($0 as? [Any])?.first as? String }.joined() }
+        } else { s = (((j as? [String: Any])?["data"] as? [String: Any])?["translations"] as? [[String: Any]])?.first?["translatedText"] as? String }
+        return s?.isEmpty == false ? s : nil
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Fix: String, Codable, Sendable { case shortcut, layout, typo, split, join, twoCaps, names, sentence, commas, endings, yo, doubles, myWord }
+public enum Fix: String, Codable, Sendable { case shortcut, layout, typo, split, join, twoCaps, names, sentence, commas, endings, yo, doubles, myWord, previous }
 
 /// Правка хвоста текста: стереть `delete` символов и вставить `insert`.
 public struct Edit: Equatable, Sendable {
@@ -22,12 +22,14 @@ public struct Suggestions: Equatable, Sendable {
 }
 
 public final class Corrector {
-    public let ru: Lexicon, en: Lexicon
+    public let ru: Lexicon, en: Lexicon, commas: Commas?
     public var settings: Settings { didSet { refresh() } }
     public var memory = Memory()
     private var expand: [String: String] = [:], mine: [String: String] = [:], black: Set<String> = []
 
-    public init(ru: Lexicon, en: Lexicon, settings: Settings = Settings()) { self.ru = ru; self.en = en; self.settings = settings; refresh() }
+    public init(ru: Lexicon, en: Lexicon, commas: Commas? = nil, settings: Settings = Settings()) { self.ru = ru; self.en = en; self.commas = commas; self.settings = settings; refresh() }
+    /// Прочитать модели заранее, чтобы первое слово не ждало диск. Безопасно в фоне.
+    public func warm() { _ = KeyCosts(ru); _ = KeyCosts(en); commas?.touch() }
     private func refresh() {
         expand = [:]
         if settings.readyShortcuts { for s in Settings.ready { expand[s.short] = s.full } }
@@ -128,7 +130,7 @@ public final class Corrector {
         } else if !untouchable, let w = mine[low0] {
             if w != core, caseOf(core) == .lower { core = w; fixes.append(.myWord); keys.append(low0) }
         } else if !untouchable {
-            if settings.layout, let (w, l) = fixLayout(core, ctx, taps) {
+            if settings.layout, !Rules.chat.contains(low0), let (w, l) = fixLayout(core, ctx, taps) {
                 core = w; switchTo = l; fixes.append(.layout); keys.append(low0)
             }
             guard core.allSatisfy(Corrector.isWordChar), core.first?.isLetter == true, core.last?.isLetter == true else { return nil }
@@ -165,8 +167,12 @@ public final class Corrector {
         // слово дважды
         if settings.doubles, glued, let p = now.first, p.after == " ", p.word.lowercased() == core.lowercased(), Rules.noRepeat.contains(core.lowercased()), !rejected("2" + low0) {
             core = p.word; head = String(head.dropLast(p.word.count + 1)); fixes.append(.doubles); keys.append("2" + low0)
-        } else if settings.commas, glued, let h = fixComma(head, core.lowercased(), now), !rejected("," + low0) {
-            head = h; fixes.append(.commas); keys.append("," + low0)
+        } else if glued {
+            // предыдущее слово осталось с опечаткой: теперь известен контекст с обеих сторон
+            if settings.typos, let p = now.first, p.after == " ", let w = fixPrevious(p.word, now.count > 1 && now[1].after == " " ? now[1].word : nil, core) {
+                head = String(head.dropLast(p.word.count + 1)) + w + " "; fixes.append(.previous); keys.append(p.word.lowercased())
+            }
+            if settings.commas, let (h, k) = fixCommas(head, core.split(separator: " ").first.map(String.init) ?? core) { head = h; fixes.append(.commas); keys += k }
         }
 
         guard !fixes.isEmpty else { return nil }
@@ -216,19 +222,19 @@ public final class Corrector {
     }
 
     // MARK: опечатки
-    struct Tuning { var lambda = 2.0, floor = 0.9, margin = 0.35, splitFloor = 3.4 }
+    struct Tuning { var lambda = 2.0, floor = 0.9, margin = 0.35, splitFloor = 3.4, swap = 1.4 }
     var tuning: Tuning {
         switch settings.level {
-        case .careful: return Tuning(floor: 2.2, margin: 0.8, splitFloor: 4.2)
-        case .balance: return Tuning(floor: 1.0, margin: 0.35, splitFloor: 3.6)
-        case .bold: return Tuning(floor: 0.2, margin: 0.1, splitFloor: 3.0)
+        case .careful: return Tuning(floor: 2.2, margin: 0.8, splitFloor: 4.2, swap: 2.2)
+        case .balance: return Tuning(floor: 0.6, margin: 0.25, splitFloor: 3.4, swap: 1.3)
+        case .bold: return Tuning(floor: -0.4, margin: 0.05, splitFloor: 3.0, swap: 0.8)
         }
     }
-    private func maxCost(_ n: Int) -> Float { n <= 2 ? 0 : n == 3 ? 0.95 : n <= 5 ? 1.35 : n <= 8 ? 2.05 : 2.6 }
+    private func maxCost(_ n: Int, _ touch: Bool) -> Float { n == 1 ? (touch ? 0.95 : 0) : n == 2 ? (touch ? 0.95 : 0) : n == 3 ? (touch ? 1.1 : 0.95) : n <= 5 ? 1.35 : n <= 8 ? 2.05 : 2.6 }
 
     private func candidates(_ code: [UInt8], _ lex: Lexicon, prev: Int?, taps: [Tap]?) -> [(id: Int, score: Double, cost: Float)] {
         let costs = KeyCosts(lex, taps: taps, typed: code.count), lam = tuning.lambda
-        return lex.search(code, maxCost: maxCost(code.count), costs: costs).compactMap { m in
+        return lex.search(code, maxCost: maxCost(code.count, taps?.count == code.count), costs: costs).compactMap { m in
             let user = Double(memory.words[lex.word(m.id)] ?? 0)
             return (m.id, lex.score(m.id, after: prev) + min(0.8, user * 0.1) - Double(m.cost) * lam, m.cost)
         }.sorted { $0.1 > $1.1 }
@@ -242,14 +248,29 @@ public final class Corrector {
         }
         guard let code = lex.encode(low) else { return nil }
         let t = tuning
-        if isKnown(low, lex.lang) {
+        let single = code.count == 1 && lex.lang == .ru && !Rules.shortWords.contains(low)
+        if isKnown(low, lex.lang) || single {
+            // палец явно целился в другое, гораздо более частое слово: «ге» → «не», «вто» → «что»
+            if settings.typos, let taps, taps.count == code.count, mine[low] == nil, (memory.words[low] ?? 0) < 3, !Rules.chat.contains(low) {
+                let precise = zip(low, taps).allSatisfy { ch, tap in Keys.centers[lex.lang]?[ch].map { Keys.distance($0, tap, lex.lang) < 0.25 } ?? false }
+                let own = single ? 1.5 : lex.find(code).map { lex.score($0, after: prev) } ?? 0.5
+                if let b = candidates(code, lex, prev: prev, taps: taps).first(where: { $0.cost > 0 }), b.score > max(own, 1) + t.swap + (precise ? 1.5 : 0), code.count > 1 || Rules.shortWords.contains(lex.word(b.id)) { return (pretty(b.id, lex), .typo) }
+            }
             // «Смело»: редкое слово рядом с очень частым
             guard settings.level == .bold, settings.typos, mine[low] == nil, (memory.words[low] ?? 0) < 3, code.count > 3 else { return nil }
             let own = lex.find(code).map { lex.score($0, after: prev) } ?? 0.5
             guard own < 2, let b = candidates(code, lex, prev: prev, taps: taps).first(where: { $0.cost > 0 }), b.cost <= 1, b.score > own + 1.2 else { return nil }
             return (pretty(b.id, lex), .typo)
         }
-        if lex.lang == .ru, Rules.rude.contains(where: low.contains) { return nil }
+        if lex.lang == .ru, Rules.isRude(low) { return nil }
+        if low.contains("-"), settings.typos {   // «по-прежнемк»: слово с дефисом ищем и целиком, и по частям
+            let parts = low.split(separator: "-").map(String.init); var out: [String] = [], at = 0
+            for p in parts {
+                let own = taps.flatMap { $0.count == low.count ? Array($0[at..<(at + p.count)]) : nil }; at += p.count + 1
+                if isKnown(p, lex.lang) { out.append(p) } else if let c = lex.encode(p), let b = candidates(c, lex, prev: nil, taps: own).first, b.score >= t.floor { out.append(pretty(b.id, lex)) } else { out = []; break }
+            }
+            if parts.count > 1, out.count == parts.count, out != parts { return (out.joined(separator: "-"), .typo) }
+        }
         var typo: (String, Double)?
         if settings.typos {
             let cs = candidates(code, lex, prev: prev, taps: taps)
@@ -331,12 +352,57 @@ public final class Corrector {
         return nil
     }
 
+    /// Незнакомое слово, которое сразу исправить не решились: пробуем ещё раз, зная следующее.
+    private func fixPrevious(_ w: String, _ before: String?, _ next: String) -> String? {
+        let low = w.lowercased(); guard low.count > 3, let l = Corrector.script(w), l == Corrector.script(next), !black.contains(low), !rejected(low), w == low else { return nil }
+        let lex = lexicon(l); guard let code = lex.encode(low), !isKnown(low, l), !(l == .ru && Rules.isRude(low)), let n = lex.find(next) else { return nil }
+        let t = tuning, base = lex.score(n, after: nil)
+        let cs = candidates(code, lex, prev: before.flatMap { lex.find($0) }, taps: nil).prefix(24).map { ($0.id, $0.score + (lex.pairProbability($0.id, n) == nil ? 0 : min(1.6, max(0, lex.score(n, after: $0.id) - base)))) }.sorted { $0.1 > $1.1 }
+        guard let b = cs.first, b.1 >= t.floor + 0.4, b.1 - (cs.dropFirst().first?.1 ?? -9) >= t.margin else { return nil }
+        return pretty(b.0, lex)
+    }
+
     // MARK: запятые
+    private func kind(_ w: String) -> UInt32 { guard let i = ru.find(w) else { return 0 }; let f = ru.flags(i); return f.contains(.infinitive) ? 2 : f.contains(.predicate) || ru.past(i) != .none ? 1 : 0 }
+    /// Запятая перед текущим словом, а если стало понятно только сейчас, то и перед предыдущим.
+    private func fixCommas(_ head: String, _ word: String) -> (String, [String])? {
+        guard head.hasSuffix(" "), Corrector.script(word) == .ru else { return nil }
+        var h = head, keys: [String] = []
+        func put(_ back: Int, _ a: Substring, _ b: Substring) {
+            let k = "," + a.lowercased() + " " + b.lowercased(); guard !rejected(k) else { return }
+            let i = h.index(h.endIndex, offsetBy: -back); guard i > h.startIndex, h[i] == " ", h[h.index(before: i)].isLetter else { return }
+            h = h[..<i] + "," + h[i...]; keys.append(k)
+        }
+        /// «ну ты даёшь», «ты где»: модель тут ставит лишнее
+        func allowed(_ t: [Commas.Token], _ i: Int) -> Bool {
+            let a = t[i - 1].word.text.lowercased(), b = t[i].word.text.lowercased()
+            return !(a == "ну" || (t[i - 1].gap == 2 && ["ты", "вы", "он", "она", "они", "я", "мы", "а", "и", "но"].contains(a) && Rules.questions.contains(b)))
+        }
+        if let commas {
+            let t = Commas.tokens(head + word, kind), n = t.count - 1, lim: Float = settings.level == .careful ? 1.6 : settings.level == .balance ? 0.7 : 0.2
+            if n >= 1, t[n].gap == 0 {
+                if n >= 2, t[n - 1].gap == 0, commas.score(t, n - 1, look: true) > lim, allowed(t, n - 1) { put(t[n - 1].word.text.count + 2, t[n - 2].word.text, t[n - 1].word.text) }
+                let u = keys.isEmpty ? t : Commas.tokens(h + word, kind)
+                if commas.score(u, u.count - 1, look: false) > lim, allowed(u, u.count - 1) { put(1, u[u.count - 2].word.text, u[u.count - 1].word.text) }
+            }
+        }
+        if keys.isEmpty, let p = Corrector.context(head).first, !rejected("," + p.word.lowercased() + " " + word.lowercased()), let r = fixComma(head, word.lowercased(), Corrector.context(head)) { h = r; keys.append("," + p.word.lowercased() + " " + word.lowercased()) }
+        return keys.isEmpty ? nil : (h, keys)
+    }
     private func fixComma(_ head: String, _ w: String, _ ctx: [(word: String, after: String)]) -> String? {
         guard let p = ctx.first, p.after == " ", head.hasSuffix(" ") else { return nil }
-        let pw = p.word.lowercased()
+        let pw = p.word.lowercased().replacingOccurrences(of: "ё", with: "е")
+        let t = Commas.tokens(head + w, kind), n = t.count - 1
         func insert(_ back: Int) -> String {   // запятая перед последними back символами
             let i = head.index(head.endIndex, offsetBy: -back); return head[..<i] + "," + head[i...]
+        }
+        if n == 1, t[1].gap == 0, let no = Rules.opener[pw], !no.contains(w) { return insert(1) }                                            // «слушай, ты где»
+        if n == 1, t[1].gap == 0, ["нет", "извини", "прости", "привет"].contains(pw), ["я", "ты", "мы", "он", "она", "они", "это", "не"].contains(w) { return insert(1) }
+        if n >= 2, Rules.calm.contains(pw), Rules.persons.contains(w) { return insert(1) }                                                     // «не переживай, всё получится»
+        if n >= 2, t[n].gap == 0, t[n].word.kind == 1, t[n - 1].word.kind == 1, !Rules.auxiliary.contains(w), !Rules.auxiliary.contains(pw) {   // «если хочешь, приходи»
+            var s = n - 1; while s > 0, t[s].gap == 0 { s -= 1 }
+            let first = t[s].word.text.lowercased(), second = s + 1 < n ? t[s + 1].word.text.lowercased() : ""
+            if ["если", "когда", "пока", "раз", "как"].contains(["и", "а", "но", "ну"].contains(first) ? second : first), n - s >= 2 { return insert(1) }
         }
         if w == "что" || w == "чтобы" {
             if w == "что", pw == "потому" {
@@ -375,7 +441,7 @@ public final class Corrector {
         }
         if typed.isEmpty {
             guard let prevWord else {
-                if start, before.isEmpty || before.last?.isWhitespace == true { out.items = (l == .ru ? ["Привет", "Я", "Да"] : ["I", "The", "Hello"]).map { .init(text: $0, fix: false) } }
+                if Corrector.startsSentence(head), before.isEmpty || before.last?.isWhitespace == true { out.items = (l == .ru ? ["привет", "я", "да"] : ["I", "the", "hello"]).map { .init(text: show($0, nil), fix: false) } }
                 return out
             }
             guard before.last?.isWhitespace == true else { return out }
@@ -390,7 +456,7 @@ public final class Corrector {
         }
         guard typed.count <= 28 else { return out }
         // что произойдёт по пробелу
-        if let e = commit(before, taps: taps, keepLower: keepLower), !e.fixes.allSatisfy({ $0 == .commas || $0 == .doubles }), e.shown != typed { out.items.append(.init(text: e.shown, fix: true)) }
+        if let e = commit(before, taps: taps, keepLower: keepLower), !e.fixes.allSatisfy({ [.commas, .doubles, .previous].contains($0) }), e.shown != typed { out.items.append(.init(text: e.shown, fix: true)) }
         guard let code = lex.encode(typed) else { return out }
         let r = lex.prefixRange(code)
         var pool: [Int: Double] = [:], mass = 0.0
