@@ -148,6 +148,9 @@ final class LiveTests: XCTestCase {
         type("что то случилось "); expect("привет, как дела, что-то случилось "); shot("hyphen")
         translate()
         gaps()
+        press(key("Эмодзи")); sleep(2); shot("our-emoji-1")
+        if let f = find(app, ["Поиск эмодзи"], [.button], wait: 3) { press(f); sleep(2); type("серд"); sleep(1); shot("our-emoji-search"); press(key("Эмодзи")); sleep(1) } else { XCTFail("нет поиска эмодзи"); tree(app, "эмодзи") }
+        if let b = find(app, ["АБВ"], [.button], wait: 3) { press(b); sleep(1) }; XCTAssertTrue(key("й").waitForExistence(timeout: 3), "из эмодзи нет пути назад к буквам")
         let sp = key("Пробел")
         sp.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 0.02, thenDragTo: sp.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))); usleep(300_000); shot("english")
         XCTAssertTrue(key("q").waitForExistence(timeout: 2), "свайп по пробелу не сменил язык")

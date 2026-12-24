@@ -60,6 +60,26 @@ final class KeyboardTests: XCTestCase {
         brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onPick?("🔥"); XCTAssertEqual(field.before, "🔥"); XCTAssertTrue(brain.keys.isHidden)
         brain.closePanel(); XCTAssertFalse(brain.keys.isHidden); XCTAssertNil(brain.panel); type("да"); XCTAssertEqual(field.before, "🔥да")
     }
+    /// Поиск эмодзи: клавиши печатают в строку поиска, в поле попадает только выбранный эмодзи.
+    func testEmojiSearch() throws {
+        let tall = brain.extra; brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); XCTAssertEqual(e.book.count, 9); XCTAssertGreaterThan(e.book.reduce(0) { $0 + $1.items.count }, 1700)
+        XCTAssertEqual(e.book[1].items.prefix(6).map(\.text), ["😀", "😃", "😄", "😁", "😆", "🥹"], "порядок как у Apple")
+        e.onSearch?(); let s = try XCTUnwrap(brain.search); XCTAssertGreaterThan(brain.extra, tall); XCTAssertFalse(brain.keys.isHidden)
+        type("сердце"); XCTAssertEqual(s.query, "сердце"); XCTAssertEqual(field.before, ""); XCTAssertTrue(s.found.contains { $0.text == "❤️" }); XCTAssertTrue(s.found.count > 10)
+        for (q, want) in [("собака", "🐶"), ("огонь", "🔥"), ("fire", "🔥"), ("россия", "🇷🇺"), ("пицца", "🍕")] { s.set(q); XCTAssertTrue(s.found.prefix(12).contains { $0.text == want }, "\(q): \(s.found.prefix(12).map(\.text))") }
+        s.set("я"); brain.press(.backspace, repeated: false); XCTAssertEqual(s.query, ""); s.onPick?("❤️"); XCTAssertEqual(field.before, "❤️")
+        brain.press(.backspace, repeated: false); XCTAssertNil(brain.search); XCTAssertNotNil(brain.panel); XCTAssertEqual(brain.extra, 0)
+        brain.closePanel(); XCTAssertFalse(brain.strip.isHidden); type("да"); XCTAssertEqual(field.before, "❤️да")
+    }
+    func testEmojiOpensFast() {
+        var t = Date(); let b = EmojiBook.load(); let open = Date().timeIntervalSince(t); t = Date(); for q in ["с", "се", "серд", "улы"] { _ = EmojiBook.find(q, in: b) }
+        let find = Date().timeIntervalSince(t) / 4; print("эмодзи: открыть \(Int(open * 1e4) / 10) мс, найти \(Int(find * 1e4) / 10) мс"); XCTAssertLessThan(open, 0.5); XCTAssertLessThan(find, 0.2)
+        XCTAssertEqual(b[0].items.first { $0.text.hasPrefix("👋") }?.tones.count, 5)
+    }
+    func testFrequentEmojiRise() {
+        UserDefaults.standard.removeObject(forKey: "emojiScores"); defer { UserDefaults.standard.removeObject(forKey: "emojiScores") }
+        XCTAssertEqual(EmojiBook.frequent(30).count, 30); for _ in 0..<3 { EmojiBook.used("🦊") }; EmojiBook.used("🐌"); XCTAssertEqual(Array(EmojiBook.frequent(30).prefix(2)), ["🦊", "🐌"]); XCTAssertEqual(Set(EmojiBook.frequent(30)).count, 30)
+    }
     /// Буква над верхним рядом видна целиком, а не прячется за клавишами.
     func testPopupOverTopRowIsFullSize() {
         brain.layoutIfNeeded(); brain.keys.layoutIfNeeded()

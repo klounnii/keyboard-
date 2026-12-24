@@ -1,33 +1,6 @@
 import UIKit
 import KlavaCore
 
-final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
-    var onPick: ((String) -> Void)?, onClose: (() -> Void)?, onDelete: (() -> Void)?
-    private let grid: UICollectionView, abc = UIButton(type: .system), del = UIButton(type: .system)
-    private var list: [String] = []
-    static let all = "😀 😃 😄 😁 😆 😅 😂 🤣 🥲 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🫣 🤗 🫡 🤔 🫢 🤭 🤫 🤥 😶 😐 😑 😬 🫠 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👻 💀 👽 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👋 🤚 🖐️ ✋ 🖖 🫶 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 👀 👁️ 👅 👄 🧠 🫀 👶 👦 👧 👨 👩 🧑‍💻 🤷 🤷‍♂️ 🤷‍♀️ 🤦 🤦‍♂️ 🤦‍♀️ 💃 🕺 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥 ❤️‍🩹 💕 💞 💓 💗 💖 💘 💝 💯 💢 💥 💫 💦 💨 💬 💤 🔥 ✨ ⭐️ 🌟 ⚡️ ☀️ 🌤️ ⛅️ 🌧️ ⛈️ ❄️ ☃️ 🌈 🌙 🌊 🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🦆 🦉 🐺 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🐙 🐬 🐳 🦈 🌸 🌹 🌺 🌻 🌷 🌱 🌲 🌳 🌴 🌵 🍀 🍁 🍎 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🥭 🍍 🥝 🍅 🥑 🥦 🥒 🌶️ 🌽 🥕 🍞 🥐 🧀 🥚 🍳 🥞 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥗 🍝 🍜 🍣 🍤 🍚 🍦 🍩 🍪 🎂 🍰 🍫 🍬 🍭 ☕️ 🍵 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾 ⚽️ 🏀 🏈 🎾 🏐 🎱 🏓 🥊 🎯 🎮 🎲 🎸 🎹 🎤 🎧 🎬 🎨 🚗 🚕 🚌 🚓 🚑 🚀 ✈️ 🚁 ⛵️ 🚲 🏠 🏢 🏝️ 🗽 ⌚️ 📱 💻 ⌨️ 📷 📺 💡 🔋 💰 💵 💳 💎 🔧 🔨 🔑 🔒 🎁 🎈 🎉 🎊 📦 ✉️ 📌 📎 ✏️ 📚 📅 ✅ ❌ ❗️ ❓ ‼️ ⚠️ 🚫 ♻️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔴 🟠 🟡 🟢 🔵 🟣 ⚫️ ⚪️ 🏳️ 🏴 🇷🇺 🇺🇸 🇺🇦 🇰🇿 🇧🇾 🇬🇪 🇹🇷 🇩🇪 🇫🇷 🇮🇹 🇪🇸 🇬🇧 🇨🇳 🇯🇵 🇰🇷".components(separatedBy: " ")
-    override init(frame: CGRect) {
-        let l = UICollectionViewFlowLayout(); l.itemSize = CGSize(width: 42, height: 42); l.minimumLineSpacing = 2; l.minimumInteritemSpacing = 0; l.sectionInset = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
-        grid = UICollectionView(frame: .zero, collectionViewLayout: l); super.init(frame: frame)
-        grid.backgroundColor = .clear; grid.dataSource = self; grid.delegate = self; grid.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "e"); addSubview(grid)
-        abc.setTitle("АБВ", for: .normal); abc.titleLabel?.font = .systemFont(ofSize: 16); abc.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside); addSubview(abc)
-        del.setImage(UIImage(systemName: "delete.left"), for: .normal); del.addAction(UIAction { [weak self] _ in self?.onDelete?() }, for: .touchUpInside); addSubview(del); reload()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    func reload() { let r = UserDefaults.standard.stringArray(forKey: "emoji") ?? []; list = r + Self.all.filter { !r.contains($0) }; grid.reloadData(); grid.contentOffset = .zero }
-    override func tintColorDidChange() { super.tintColorDidChange(); abc.tintColor = tintColor; del.tintColor = tintColor }
-    override func layoutSubviews() { super.layoutSubviews(); let h = bounds.height; grid.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h - 40); abc.frame = CGRect(x: 8, y: h - 40, width: 60, height: 40); del.frame = CGRect(x: bounds.width - 68, y: h - 40, width: 60, height: 40) }
-    func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { list.count }
-    func collectionView(_ c: UICollectionView, cellForItemAt i: IndexPath) -> UICollectionViewCell {
-        let x = c.dequeueReusableCell(withReuseIdentifier: "e", for: i); let l = x.contentView.subviews.first as? UILabel ?? { let l = UILabel(frame: x.contentView.bounds); l.autoresizingMask = [.flexibleWidth, .flexibleHeight]; l.font = .systemFont(ofSize: 31); l.textAlignment = .center; x.contentView.addSubview(l); return l }()
-        l.text = list[i.item]; return x
-    }
-    func collectionView(_ c: UICollectionView, didSelectItemAt i: IndexPath) {
-        let e = list[i.item]; onPick?(e)
-        var r = UserDefaults.standard.stringArray(forKey: "emoji") ?? []; r.removeAll { $0 == e }; r.insert(e, at: 0); UserDefaults.standard.set(Array(r.prefix(24)), forKey: "emoji")
-    }
-}
-
 /// Быстрые настройки прямо в клавиатуре (долгое нажатие на 123). Работают при любой подписи приложения.
 final class QuickPanel: UIView {
     var onChange: ((Settings) -> Void)?, onClose: (() -> Void)?

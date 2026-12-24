@@ -7,7 +7,8 @@
 - `Resources` — словари, собираются `tools/count_corpus.py` и `tools/build_dict.py`
 - `Resources/ru.grams` — какие слова идут друг за другом (пары и тройки из диалогов), обучается `tools/train_lm.cpp`. Собирается под конкретный `ru.klx`: пересобрал словарь — пересобери и модель
 - `Resources/commas.bin` — модель запятых, обучается `tools/train_commas.cpp`; `Resources/tsya.bin` — «тся» или «ться», та же программа с `-DTSYA`
+- `Resources/emoji.txt` — эмодзи в порядке родного меню и слова для поиска: `tools/emoji.py`, порядок снимает `tools/emoji_order.m` на macOS
 - Качество меряет `klava-eval`: `cd Core && swift run -c release klava-eval ../Resources фразы.txt balance touch`
 - IPA без подписи собирает GitHub Actions (`tools/make_ipa.sh`), ставить через AltStore или Sideloadly
 
-Данные: wordfreq (CC BY-SA 4.0), OpenCorpora через pymorphy3 (CC BY-SA 3.0), ParaCrawl en-ru (CC0), Koziev/NLP_Datasets — диалоги (CC0), SCOWL.
+Данные: wordfreq (CC BY-SA 4.0), OpenCorpora через pymorphy3 (CC BY-SA 3.0), ParaCrawl en-ru (CC0), Koziev/NLP_Datasets — диалоги (CC0), SCOWL, emojibase (MIT).

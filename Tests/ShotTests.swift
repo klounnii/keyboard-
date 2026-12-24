@@ -28,7 +28,11 @@ final class ShotTests: XCTestCase {
             brain.keys.lang = .en; field.before = ""; brain.contextChanged(external: true); snap("en"); brain.keys.lang = .ru
         }
         brain.strip.setTranslating(true, code: "en"); brain.strip.setTranslation("Hi! How are you? I think I will make it.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate"); brain.strip.setTranslation("Hi! How are you? I think I will make it by seven, but do not wait for me if I am late.", ready: true); host.layoutIfNeeded(); save(host, "kb-translate-long"); brain.strip.setTranslating(false, code: "en")
-        brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick")
+        brain.longPress(.page(.numbers)); host.layoutIfNeeded(); brain.layoutIfNeeded(); save(host, "kb-quick"); brain.closePanel()
+        for dark in [true, false] { brain.systemDark = dark; host.backgroundColor = dark ? UIColor(white: 0.12, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
+            brain.press(.emoji, repeated: false); host.layoutIfNeeded(); brain.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); save(host, "kb-emoji-\(dark ? "dark" : "light")"); brain.closePanel() }
+        brain.systemDark = true; host.backgroundColor = UIColor(white: 0.12, alpha: 1); brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onSearch?(); for c in "серд" { brain.key(String(c), tap: nil) }
+        host.frame.size.height += brain.extra; brain.frame = host.bounds; host.layoutIfNeeded(); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-emoji-search")
     }
     func testAppShots() throws {
         let w = try window(), old = w.rootViewController; defer { w.rootViewController = old }

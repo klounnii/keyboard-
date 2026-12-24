@@ -54,13 +54,30 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: bounds.height < 215); keys.popup.room = h - 1
+        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: bounds.height - extra < 215) + extra; keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
-        panel?.frame = keys.frame
+        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; search?.frame = strip.frame
     }
-    private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; setNeedsLayout() }
+    private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; strip.isHidden = p is EmojiPanel; setNeedsLayout() }
     /// Вернуть клавиши. Панель отпускаем чуть позже: её кнопка ещё дорабатывает своё нажатие.
-    func closePanel() { guard let p = panel else { return }; panel = nil; p.removeFromSuperview(); keys.isHidden = false; DispatchQueue.main.async { _ = p } }
+    func closePanel() { endSearch(); guard let p = panel else { return }; panel = nil; p.removeFromSuperview(); keys.isHidden = false; strip.isHidden = false; DispatchQueue.main.async { _ = p } }
+
+    // MARK: поиск эмодзи
+    /// Пока ищем, клавиши печатают в строку поиска, а не в поле. Клавиатура на это время чуть выше, как у родной.
+    private(set) var search: EmojiSearch?
+    var extra: CGFloat { search == nil ? 0 : EmojiSearch.extra }
+    var onResize: (() -> Void)?
+    private func openEmoji() {
+        let e = EmojiPanel(); e.onPick = { [weak self] s in self?.click(); self?.closeWord(); self?.type(s) }; e.onClose = { [weak self] in self?.closePanel(); self?.updateShift(); self?.refresh() }
+        e.onDelete = { [weak self] r in if !r { self?.touchDown(.backspace) }; self?.press(.backspace, repeated: r) }; e.onSearch = { [weak self, weak e] in if let e { self?.startSearch(e.book) } }
+        open(e); e.paint(keys.style)
+    }
+    private func startSearch(_ b: [EmojiBook.Section]) {
+        closePanel(); let s = EmojiSearch(b); s.onPick = { [weak self] e in self?.click(); self?.type(e) }; s.onClose = { [weak self] in self?.closePanel(); self?.openEmoji() }
+        search = s; s.paint(keys.style); addSubview(s); strip.isHidden = true; keys.shift = .off; keys.page = .letters; onResize?(); setNeedsLayout()
+    }
+    private func endSearch() { guard let s = search else { return }; search = nil; s.removeFromSuperview(); strip.isHidden = false; keys.page = .letters; onResize?(); setNeedsLayout(); DispatchQueue.main.async { _ = s } }
+    private func click() { sound.play(.letter); if settings.haptics { haptic.impactOccurred(intensity: 0.7) } }
 
     private var loaded = -1.0
     func reload() {
@@ -78,7 +95,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if settings.haptics { haptic.prepare() }
     }
     private func theme() {
-        let s = KeyStyle(dark: settings.theme == .dark || (settings.theme == .system && systemDark)); keys.style = s; strip.style = s; tintColor = s.text
+        let s = KeyStyle(dark: settings.theme == .dark || (settings.theme == .system && systemDark)); keys.style = s; strip.style = s; (panel as? EmojiPanel)?.paint(s); search?.paint(s); tintColor = s.text
         keys.backgroundColor = s.touchable; strip.backgroundColor = s.touchable
         backgroundColor = settings.theme == .system || s.dark == systemDark ? s.touchable : s.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
         refresh()
@@ -102,9 +119,10 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     func aim(_ t: Tap, space: ClosedRange<Float>) -> Character? {
         guard smart, let c = corrector, let b = target?.before else { return nil }
-        foresee(b); return c.pick(t, keys.lang, next: next.letters, space: space)
+        foresee(search?.query ?? b); return c.pick(t, keys.lang, next: next.letters, space: space)
     }
     func key(_ s: String, tap: Tap?) {
+        if let q = search { q.set(q.query + s); if keys.shift == .on { keys.shift = .off }; return }
         guard let t = target, let c = s.first else { return }
         if ".,!?;:".contains(c) {
             if autoSpace, t.before.hasSuffix(" ") { t.deleteBackward() } else { closeWord(sep: s) ; }
@@ -144,6 +162,19 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     func press(_ k: KeyKind, repeated: Bool) {
         guard let t = target else { return }
+        if let q = search {
+            switch k {
+            case .space: q.set(q.query + " "); if keys.page != .letters { keys.page = .letters }
+            case .backspace: if q.query.isEmpty { closePanel(); openEmoji() } else { q.set(String(q.query.dropLast())) }
+            case .shift: keys.shift = keys.shift == .off ? .on : .off
+            case .page(let p): keys.page = p
+            case .globe: switchLanguage()
+            case .emoji: closePanel(); openEmoji()
+            case .enter: closePanel(); updateShift(); refresh()
+            case .char: break
+            }
+            return
+        }
         switch k {
         case .space:
             let now = Date().timeIntervalSince1970, b = t.before
@@ -167,24 +198,25 @@ final class Brain: UIView, KeyboardViewDelegate {
         case .page(let p): keys.page = p; return
         case .globe: switchLanguage()
         case .emoji: closeWord()
-            let e = EmojiPanel(); e.onPick = { [weak self] s in self?.closeWord(); self?.type(s) }; e.onClose = { [weak self] in self?.closePanel() }; e.onDelete = { [weak self] in self?.press(.backspace, repeated: true) }
-            open(e); return
+            openEmoji(); return
         case .char: return
         }
         updateShift(); refresh()
     }
-    func swipeSpace() { switchLanguage(); if settings.haptics { haptic.impactOccurred() }; updateShift(); refresh() }
+    func swipeSpace() { switchLanguage(); if settings.haptics { haptic.impactOccurred() }; if search == nil { updateShift(); refresh() } }
     private func switchLanguage() { keys.lang = keys.lang.other; taps = []; UserDefaults.standard.set(keys.lang.rawValue, forKey: "lang"); keys.announceLanguage() }
     func doubleShift() {
+        if search != nil { keys.shift = .locked; return }
         if settings.undoShift, last != nil { undo(keepSeparator: true) } else { keys.shift = .locked }
     }
     func longPress(_ k: KeyKind) {
+        guard search == nil else { return }
         if case .page = k {
             let q = QuickPanel(); q.show(settings, keys.style); q.onChange = { [weak self] s in self?.settings = s; Store.save(s) }; q.onClose = { [weak self] in self?.closePanel() }
             open(q)
         } else if k == .globe { onSystemKeyboards?() }
     }
-    func moveCursor(_ n: Int) { target?.move(n); taps = []; last = nil; if settings.haptics { haptic.impactOccurred(intensity: 0.35) } }
+    func moveCursor(_ n: Int) { guard search == nil else { return }; target?.move(n); taps = []; last = nil; if settings.haptics { haptic.impactOccurred(intensity: 0.35) } }
 
     /// Вернуть, как было набрано, и больше так это слово не исправлять.
     func undo(keepSeparator: Bool) {
@@ -197,7 +229,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
 
     private func updateShift() {
-        guard keys.shift != .locked, let b = target?.before else { return }
+        guard search == nil, keys.shift != .locked, let b = target?.before else { return }
         let s: KeyboardView.Shift = wantsShift(b) ? .on : .off; if keys.shift != s { keys.shift = s }
     }
     private func wantsShift(_ b: String) -> Bool {
@@ -214,7 +246,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Подсказки считаем сразу после касания и один раз, сколько бы изменений ни пришло: сама клавиша словарь не ждёт.
     func refresh() { guard !pending else { return }; pending = true; DispatchQueue.main.async { [weak self] in self?.flush() } }
     func flush() {
-        guard pending else { return }; pending = false
+        guard pending else { return }; pending = false; guard search == nil else { return }
         guard let t = target else { return }
         foresee(t.before)
         if strip.translating { scheduleTranslation(); return }

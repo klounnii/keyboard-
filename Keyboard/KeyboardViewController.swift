@@ -16,6 +16,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         let h = content(UIScreen.main.bounds.width), safe = view.safeAreaLayoutGuide
         tall = view.heightAnchor.constraint(equalToConstant: h); tall.priority = .init(999); body = brain.heightAnchor.constraint(equalToConstant: h)
         NSLayoutConstraint.activate([brain.leadingAnchor.constraint(equalTo: safe.leadingAnchor), brain.trailingAnchor.constraint(equalTo: safe.trailingAnchor), brain.bottomAnchor.constraint(equalTo: safe.bottomAnchor), body, tall])
+        brain.onResize = { [weak self] in self?.resize() }
         brain.onSystemKeyboards = { [weak self] in self?.advanceToNextInputMode() }
     }
     override func viewWillAppear(_ a: Bool) {
@@ -30,7 +31,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); brain.keys.cancel(); brain.persist(wait: true); brain.sound.stop() }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); resize() }
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); resize() }
-    private func content(_ w: CGFloat) -> CGFloat { Brain.height(width: w, compact: traitCollection.verticalSizeClass == .compact) }
+    private func content(_ w: CGFloat) -> CGFloat { Brain.height(width: w, compact: traitCollection.verticalSizeClass == .compact) + (brain?.extra ?? 0) }
     #if DEBUG
     private var geometry = ""   // для сквозного теста: где система разместила клавиатуру
     #endif
