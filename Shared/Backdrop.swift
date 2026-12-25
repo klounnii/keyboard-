@@ -6,11 +6,11 @@ import UIKit
 /// сквозь её полупрозрачные клавиши. Убрать их расширение не может, только закрыть. Глухая заливка заметна плитой на цветном фоне,
 /// а сквозь самый тонкий материал остаётся ровный тон, почти как у стекла системы.
 final class Backdrop: UIView {
-    private let glass = UIVisualEffectView(effect: nil), shade = UIView(), hole = UIView(), shape = CAShapeLayer()
+    private let glass = UIVisualEffectView(effect: nil), shade = UIView()
     private var dark: Bool?, seen = CGSize.zero
     override init(frame: CGRect) {
         super.init(frame: frame); isUserInteractionEnabled = false; isAccessibilityElement = false
-        hole.layer.addSublayer(shape); shape.fillColor = UIColor.black.cgColor; glass.mask = hole; glass.contentView.addSubview(shade); addSubview(glass)
+        glass.clipsToBounds = true; glass.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]; glass.contentView.addSubview(shade); addSubview(glass)
     }
     required init?(coder: NSCoder) { fatalError() }
     /// solid — тема «Клавы» не совпала с темой системы: стекло там чужого цвета, закрашиваем целиком.
@@ -20,18 +20,10 @@ final class Backdrop: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews(); guard bounds.size != seen, bounds.width > 4, bounds.height > 60 else { return }; seen = bounds.size
-        // Ободок стекла шириной 1 pt рисует система, его не закрываем. Стоя низ прямой: дальше идёт ряд с глобусом. Лёжа панель доходит до скруглённого низа экрана.
-        glass.frame = CGRect(x: 1, y: 1, width: bounds.width - 2, height: bounds.height - 1); shade.frame = glass.bounds; hole.frame = glass.bounds
-        shape.path = Backdrop.outline(glass.bounds.size, top: 25, bottom: bounds.width > bounds.height * 2.4 ? 50 : 0).cgPath
-    }
-    static func outline(_ s: CGSize, top t: CGFloat, bottom b: CGFloat) -> UIBezierPath {
-        let p = UIBezierPath(), w = s.width, h = s.height; p.move(to: CGPoint(x: 0, y: t))
-        p.addArc(withCenter: CGPoint(x: t, y: t), radius: t, startAngle: .pi, endAngle: .pi * 1.5, clockwise: true)
-        p.addArc(withCenter: CGPoint(x: w - t, y: t), radius: t, startAngle: .pi * 1.5, endAngle: .pi * 2, clockwise: true)
-        if b > 0 {
-            p.addArc(withCenter: CGPoint(x: w - b, y: h - b), radius: b, startAngle: 0, endAngle: .pi / 2, clockwise: true)
-            p.addArc(withCenter: CGPoint(x: b, y: h - b), radius: b, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
-        } else { p.addLine(to: CGPoint(x: w, y: h)); p.addLine(to: CGPoint(x: 0, y: h)) }
-        p.close(); return p
+        // Ободок стекла шириной 1 pt рисует система, его не закрываем. Верхние углы — как у панели, низ прямой: дальше идёт ряд с глобусом.
+        // Лёжа расширению достаётся только середина панели, без её углов.
+        glass.frame = CGRect(x: 1, y: 1, width: bounds.width - 2, height: bounds.height - 1); shade.frame = glass.bounds
+        let screen = UIScreen.main.bounds.size, whole = abs(bounds.width - screen.width) < 2 || abs(bounds.width - screen.height) < 2
+        glass.layer.cornerRadius = whole ? 25 : 8
     }
 }
