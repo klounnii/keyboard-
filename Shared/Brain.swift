@@ -73,7 +73,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
         if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
-        keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
+        keys.lang = Brain.savedLang
         reload(); apply()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -208,7 +208,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if !e.fixes.contains(where: Corrector.rewrites.contains) { learn(t.before, count: false) }   // слово не меняли: оно такое, как набрал человек
         dirty += 1; stats.add { $0.fixes += 1; $0.words += 1; if e.fixes.contains(.shortcut) { $0.saved += max(0, e.shown.count - e.original.count) } }
         strip.celebrate(e.shown, from: e.original, settings); if loud { sound.playFix() }
-        if let l = e.switchTo { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang"); keys.announceLanguage() }
+        if let l = e.switchTo { choose(l); keys.announceLanguage() }
     }
     private func learn(_ before: String, count: Bool = true) {
         guard !settings.eco, let c = corrector else { return }
@@ -262,7 +262,10 @@ final class Brain: UIView, KeyboardViewDelegate {
         updateShift(); refresh()
     }
     func swipeSpace() { switchLanguage(); if settings.haptics { haptic.impactOccurred() }; if search == nil { updateShift(); refresh() } }
-    private func switchLanguage() { keys.lang = keys.lang.other; taps = []; UserDefaults.standard.set(keys.lang.rawValue, forKey: "lang"); keys.announceLanguage() }
+    private func switchLanguage() { choose(keys.lang.other); taps = []; keys.announceLanguage() }
+    /// Язык, который выбрал человек. Поле адреса или почты ставит английский только на время и сюда не пишет.
+    static var savedLang: Lang { Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru }
+    private func choose(_ l: Lang) { keys.lang = l; UserDefaults.standard.set(l.rawValue, forKey: "lang") }
     func doubleShift() {
         if search != nil { keys.shift = .locked; return }
         if settings.undoShift, last != nil { undo(keepSeparator: true) } else { keys.shift = .locked }
@@ -282,7 +285,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         for _ in 0..<(l.edit.insert.count + l.sep.count) { t.deleteBackward() }
         t.insert(l.edit.removed + (keepSeparator ? l.sep : "")); last = nil; taps = []
         memory.reject(l.edit.keys); if l.edit.fixes.contains(where: Corrector.rewrites.contains) { memory.accept(l.edit.original) }; dirty += 1; stats.add { $0.undone += 1 }
-        if let s = l.edit.switchTo { keys.lang = s.other }
+        if let s = l.edit.switchTo { choose(s.other) }
         updateShift(); refresh()
     }
 

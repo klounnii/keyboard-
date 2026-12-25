@@ -70,7 +70,7 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
     /// Один раз при открытии: язык и страница под тип поля. Дальше их меняет сам человек.
     private func field() {
         let t = textDocumentProxy.keyboardType ?? .default
-        if [.URL, .emailAddress].contains(t) { brain.keys.lang = .en }
+        brain.keys.lang = [.URL, .emailAddress].contains(t) ? .en : Brain.savedLang   // после адреса снова язык человека
         brain.keys.page = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation].contains(t) ? .numbers : .letters
     }
     private func traits() {

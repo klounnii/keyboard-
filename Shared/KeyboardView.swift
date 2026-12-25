@@ -311,7 +311,8 @@ final class KeyboardView: UIView {
             case .page, .globe:
                 hold(0.5) { [weak self] in guard let self, let c = self.current else { return }; self.consumed = true; self.delegate?.longPress(c.kind) }
             case .space:
-                hold(0.4) { [weak self] in guard let self else { return }; self.trackpad = true; self.consumed = true; self.cursorX = self.tapPoint.x; UIView.animate(withDuration: 0.15) { self.caps.forEach { $0.label.alpha = 0; $0.icon.alpha = 0 } } }
+                hold(0.4) { [weak self] in guard let self, !self.slid else { return }   // палец уже ведут: это медленный свайп языка, а не курсор
+                    self.trackpad = true; self.consumed = true; self.cursorX = self.tapPoint.x; UIView.animate(withDuration: 0.15) { self.caps.forEach { $0.label.alpha = 0; $0.icon.alpha = 0 } } }
             case .char(let s):
                 let alts = Self.alternates(s, shift != .off && page == .letters)
                 if !alts.isEmpty { hold(0.38) { [weak self] in guard let self, let c = self.current else { return }; self.popup.show(alts, over: c.frame, in: self.bounds, style: self.style); self.bringSubviewToFront(self.popup) } }
