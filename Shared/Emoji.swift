@@ -260,6 +260,7 @@ final class ToneBubble: UIView {
 /// Поиск эмодзи: поле и строка найденного над клавишами.
 final class EmojiSearch: UIView {
     static let extra: CGFloat = 52
+    var fieldFrame: CGRect { field.frame }
     var onPick: ((String) -> Void)?, onClose: (() -> Void)?
     private(set) var query = "", found: [EmojiBook.Item] = []
     private let book: [EmojiBook.Section], field = EmojiField(), close = UIButton(type: .system), row = UIScrollView(), none = UILabel(); private var buttons: [UIButton] = []
@@ -280,7 +281,7 @@ final class EmojiSearch: UIView {
         row.contentSize = CGSize(width: 12 + 44 * CGFloat(buttons.count), height: 42); row.contentOffset = .zero
     }
     override func layoutSubviews() {
-        super.layoutSubviews(); let W = bounds.width, H = bounds.height; field.frame = CGRect(x: 8, y: 0, width: W - 16, height: 34); close.frame = CGRect(x: W - 44, y: 0, width: 34, height: 34)
+        super.layoutSubviews(); let W = bounds.width, H = bounds.height; let y = max(0, min(10, H - 80)); field.frame = CGRect(x: 8, y: y, width: W - 16, height: 34); close.frame = CGRect(x: W - 44, y: y, width: 34, height: 34)
         row.frame = CGRect(x: 0, y: H - 45, width: W, height: 42); none.frame = row.frame
     }
 }

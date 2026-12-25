@@ -62,18 +62,17 @@ final class Strip: UIView {
         // Низкая полоска iOS 26: содержимое чуть выше середины, ближе к строке подсказок Apple. Касания ловит вся высота.
         let W = bounds.width, H = bounds.height - roof, low = H < 40, lift: CGFloat = low ? 3 : 0, C = H - lift, left: CGFloat = showsTranslate ? Strip.side : 0, right: CGFloat = clip == nil ? 0 : Strip.side
         // Оба значка на одном расстоянии от краёв, над серединами крайних клавиш.
-        translate.frame = CGRect(x: 0, y: 0, width: Strip.side + 4, height: H); insert.frame = CGRect(x: W - Strip.side - 4, y: 0, width: Strip.side + 4, height: H)
-        noteLabel.frame = CGRect(x: left + 6, y: 0, width: W - left - right - 12, height: C)
+        translate.frame = CGRect(x: 0, y: 0, width: Strip.side + 4, height: bounds.height); insert.frame = CGRect(x: W - Strip.side - 4, y: 0, width: Strip.side + 4, height: bounds.height)
+        noteLabel.frame = CGRect(x: left + 6, y: roof, width: W - left - right - 12, height: C)
         let w = (W - left - right) / 3
-        for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: H) }
+        for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: bounds.height) }
         let line = low ? C - 4 : H * 0.48, pad: CGFloat = low ? 0 : 5
-        for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: (C - line) / 2, width: 1, height: line) }
-        back.frame = CGRect(x: left + w + 3, y: pad, width: w - 6, height: C - pad * 2); effect.frame = CGRect(x: left + w, y: 0, width: w, height: C)
-        (slots + [translate, insert, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: roof, left: 0, bottom: lift, right: 0); $0.frame.size.height = bounds.height }
-        ([noteLabel, back, effect] + lines).forEach { $0.frame.origin.y += roof }; bar.frame = bounds
+        for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: roof + (C - line) / 2, width: 1, height: line) }
+        back.frame = CGRect(x: left + w + 3, y: roof + pad, width: w - 6, height: C - pad * 2); effect.frame = CGRect(x: left + w, y: roof, width: w, height: C)
+        (slots + [translate, insert, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: roof, left: 0, bottom: lift, right: 0) }
+        bar.frame = bounds
         langButton.frame = CGRect(x: 4, y: 0, width: 52, height: bounds.height); close.frame = insert.frame; paste.frame = CGRect(x: W - 84, y: 0, width: 36, height: bounds.height)
-        result.frame = CGRect(x: 58, y: low ? 0 : 4, width: W - 146, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: (C - 40) / 2, width: W - 146, height: 40)
-        result.frame.origin.y += roof; langs.frame.origin.y += roof
+        result.frame = CGRect(x: 58, y: roof + (low ? 0 : 4), width: W - 146, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: roof + (C - 40) / 2, width: W - 146, height: 40)
         result.titleEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
     }
 
@@ -81,7 +80,7 @@ final class Strip: UIView {
     private static let side: CGFloat = 42
     /// Размер слов в подсказках. У Apple 17, но мелковато.
     static let words: CGFloat = 20
-    /// Пустое место над содержимым, когда система не рисует своё стекло. Касания там тоже наши.
+    /// Пустое место над содержимым. Касания там тоже наши.
     var roof: CGFloat = 0 { didSet { if roof != oldValue { setNeedsLayout() } } }
     var sideIcons: [CGRect] { [translate.frame, insert.frame] }; var slotFrames: [CGRect] { slots.map(\.frame) }; var textMidY: CGFloat { back.frame.midY }
     private func paintPaste() { insert.tintColor = style.text.withAlphaComponent(clip == .fresh ? 1 : clip == .old ? 0.75 : 0.3) }

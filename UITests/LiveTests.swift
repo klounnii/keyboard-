@@ -95,8 +95,9 @@ final class LiveTests: XCTestCase {
         print("LIVE \(who): экран \(s.frame.size), панель \(p.panel), «й» \(a.frame), пробел \(b.frame)"); return p
     }
     /// «Клава» должна стоять там же, где родная клавиатура, и быть такой же высоты.
+    /// Ряды сверяем точно. Верх панели стоя бывает на 7 pt ниже или на 10 выше: систему со стеклом и без него «Клава» не различает, см. Brain.roof.
     /// Лёжа Apple сообщает рамку внутреннего вида, она на 4 pt ниже видимого края: на снимках верх панелей совпадает.
-    private func compare(_ how: String, _ apple: Place?, _ ours: Place?, panel: CGFloat = 2) {
+    private func compare(_ how: String, _ apple: Place?, _ ours: Place?, panel: CGFloat = 10.5) {
         guard let a = apple, let k = ours else { return XCTFail("\(how): не с чем сравнить") }
         XCTAssertEqual(k.panel, a.panel, accuracy: panel, "\(how): высота панели не как у Apple"); XCTAssertEqual(k.top, a.top, accuracy: 1.5, "\(how): верхний ряд"); XCTAssertEqual(k.bottom, a.bottom, accuracy: 1.5, "\(how): нижний ряд")
     }

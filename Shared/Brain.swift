@@ -38,23 +38,13 @@ final class Brain: UIView, KeyboardViewDelegate {
     private var keepLower = false   // Shift сняли вручную в начале фразы
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
-    /// Полоска подсказок. У родной клавиатуры iOS 26 от верха панели до клавиш 52 pt, но над чужой клавиатурой система
-    /// сама рисует ещё 17 pt стекла, куда рисовать нельзя. Поэтому своя полоска ниже на эти 17 pt. Лёжа стекла сверху нет.
-    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 45.5 : 27.5) : width >= 410 ? 46.5 : 29.5 }
-    /// Сколько стекла система рисует над нашим видом сама. На больших iPhone его нет.
-    static func glass(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern || compact || width >= 410 ? 0 : 17 }
-    /// Стекла над нами может и не быть: если на «Клаву» переключились с другой клавиатуры, система его не рисует. Тогда это место занимаем сами,
-    /// иначе полоска прилипает к верхнему краю панели, а клавиатура ниже родной.
-    var bare = false { didSet { if bare != oldValue { setNeedsLayout() } } }
-    var roof: CGFloat { bare && bounds.width > 0 ? Brain.glass(width: bounds.width, compact: isCompact) : 0 }
-    /// Прямого способа узнать про стекло нет, но видно по высоте окна в самый первый момент. Клавиатуру открыли заново — окно сразу нашей высоты.
-    /// Переключились с другой — в нём ещё высота прежней. `past` — какой высоты «Клава» была в прошлый раз.
-    static func isBare(first h: CGFloat, width: CGFloat, compact: Bool, past: CGFloat) -> Bool {
-        guard glass(width: width, compact: compact) > 0 else { return false }; let own = height(width: width, compact: compact)
-        if KeyStyle.latest { return h < own - 15 || abs(h - own - 41) < 2 }   // iOS 27, замеры: со стеклом −10, 0, +17 и +58, без него −20 и +41
-        return !(210...240).contains(h - own)   // iOS 26, замеры: со стеклом +218 и +228, без него +201 и +262
-    }
-    static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
+    /// Полоска подсказок от строки слов до клавиш, слова на линии Apple.
+    static func stripHeight(width: CGFloat, compact: Bool) -> CGFloat { !KeyStyle.modern ? 45 : compact ? 46 : width >= 700 ? 46.5 : KeyStyle.latest ? (width >= 410 ? 28.5 : 27.5) : width >= 410 ? 46.5 : 29.5 }
+    /// Свой отступ над словами. Система то рисует над чужой клавиатурой 17 pt стекла, то нет, и узнать это клавиатура не может: на настоящем iPhone
+    /// в одном и том же Telegram бывает по-разному. Поэтому не угадываем: без стекла полоска не прилипает к краю (панель на 7 pt ниже родной),
+    /// со стеклом панель на 10 pt выше, а клавиши в обоих случаях там же, где у Apple.
+    static func roof(width: CGFloat, compact: Bool) -> CGFloat { KeyStyle.modern && !compact && width < (KeyStyle.latest ? 700 : 410) ? 10 : 0 }
+    static func height(width: CGFloat, compact: Bool) -> CGFloat { roof(width: width, compact: compact) + stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     // MARK: скопированное
     let clip = Clip(); private var clipDenied = false, watch: Timer?
     /// Пока клавиатура на экране, следим, не скопировали ли что-нибудь.
@@ -88,7 +78,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
-        super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: isCompact) + roof + extra; strip.roof = roof; keys.popup.room = h - 1
+        super.layoutSubviews(); let roof = Brain.roof(width: bounds.width, compact: isCompact), h = Brain.stripHeight(width: bounds.width, compact: isCompact) + roof + extra; strip.roof = roof; keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
         panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; search?.frame = strip.frame
     }
@@ -102,7 +92,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Насколько клавиатура сейчас выше обычного: меню эмодзи и поиск у Apple выше клавиш.
     var extra: CGFloat {
         if search != nil { return EmojiSearch.extra }; guard panel is EmojiPanel, bounds.width > 0 else { return 0 }
-        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact).height - Brain.height(width: bounds.width, compact: isCompact) - roof)
+        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact).height - Brain.height(width: bounds.width, compact: isCompact))
     }
     /// Телефон лежит. Знает контроллер, без него судим по высоте.
     var compact: Bool?
