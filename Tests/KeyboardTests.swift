@@ -114,7 +114,7 @@ final class KeyboardTests: XCTestCase {
     func testGlassIsGuessedByFirstHeight() {
         let own = Brain.height(width: 390, compact: false), glass = Brain.glass(width: 390, compact: false); guard glass > 0 else { return }
         func bare(_ h: CGFloat, _ past: CGFloat) -> Bool { Brain.isBare(first: h, width: 390, compact: false, past: past) }
-        if KeyStyle.latest { XCTAssertTrue(bare(277, own)); XCTAssertTrue(bare(277, 0)); for h in [own, own + 17] { XCTAssertFalse(bare(h, 0)) }; XCTAssertFalse(bare(305, 305)) } else { XCTAssertTrue(bare(505, own)); XCTAssertFalse(bare(471, own)); XCTAssertFalse(bare(461, own)) }
+        if KeyStyle.latest { XCTAssertTrue(bare(277, own)); XCTAssertTrue(bare(277, 0)); for h in [own, own + 17] { XCTAssertFalse(bare(h, 0)) }; XCTAssertFalse(bare(305, 305)) } else { XCTAssertTrue(bare(505, own)); XCTAssertTrue(bare(444, own)); XCTAssertFalse(bare(471, own)); XCTAssertFalse(bare(461, own)) }
         XCTAssertFalse(Brain.isBare(first: 300, width: 440, compact: false, past: 0)); XCTAssertFalse(Brain.isBare(first: 300, width: 694, compact: true, past: 0))
     }
 

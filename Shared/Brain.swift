@@ -51,7 +51,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Переключились с другой — в нём ещё высота прежней. `past` — какой высоты «Клава» была в прошлый раз.
     static func isBare(first h: CGFloat, width: CGFloat, compact: Bool, past: CGFloat) -> Bool {
         guard glass(width: width, compact: compact) > 0 else { return false }; let own = height(width: width, compact: compact)
-        return KeyStyle.latest ? ![own, own + 17, past].contains { abs($0 - h) < 1 } : h - own > 245
+        return KeyStyle.latest ? ![own, own + 17, past].contains { abs($0 - h) < 1 } : !(210...240).contains(h - own)   // iOS 26, замеры: со стеклом +218 и +228, без него +201 и +262
     }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     // MARK: скопированное
