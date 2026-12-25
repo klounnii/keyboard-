@@ -41,6 +41,8 @@ final class Clip {
             }
         }
     }
+    /// Вставили кнопкой самой iOS.
+    func took() { done = seen; if state == .fresh { state = .old } }
     private static func log(_ how: String, _ x: String?, _ t: Double) {
         #if DEBUG && canImport(os)
         let b = UIPasteboard.general; Store.probe("буфер \(how): \(x == nil ? "nil" : "есть"), \(t) с, счётчик \(b.changeCount), строка \(b.hasStrings), виды \(b.types)")

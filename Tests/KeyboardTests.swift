@@ -114,7 +114,7 @@ final class KeyboardTests: XCTestCase {
     func testGlassIsGuessedByFirstHeight() {
         let own = Brain.height(width: 390, compact: false), glass = Brain.glass(width: 390, compact: false); guard glass > 0 else { return }
         func bare(_ h: CGFloat, _ past: CGFloat) -> Bool { Brain.isBare(first: h, width: 390, compact: false, past: past) }
-        if KeyStyle.latest { XCTAssertTrue(bare(277, own)); XCTAssertTrue(bare(277, 0)); for h in [own, own + 17] { XCTAssertFalse(bare(h, 0)) }; XCTAssertFalse(bare(305, 305)) } else { XCTAssertTrue(bare(505, own)); XCTAssertTrue(bare(444, own)); XCTAssertFalse(bare(471, own)); XCTAssertFalse(bare(461, own)) }
+        if KeyStyle.latest { XCTAssertTrue(bare(277, own)); XCTAssertTrue(bare(277, 0)); for h in [own, own + 17] { XCTAssertFalse(bare(h, 0)) }; for h in [own - 10, own + 58] { XCTAssertFalse(bare(h, 0)) }; XCTAssertTrue(bare(own - 20, own)) } else { XCTAssertTrue(bare(505, own)); XCTAssertTrue(bare(444, own)); XCTAssertFalse(bare(471, own)); XCTAssertFalse(bare(461, own)) }
         XCTAssertFalse(Brain.isBare(first: 300, width: 440, compact: false, past: 0)); XCTAssertFalse(Brain.isBare(first: 300, width: 694, compact: true, past: 0))
     }
 
@@ -139,8 +139,8 @@ final class KeyboardTests: XCTestCase {
     func testRefusedPasteSaysWhatToDo() {
         Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
         var reads = 0; brain.clip.source = .init(count: { 3 }, has: { true }, read: { reads += 1; return nil }); watch(); brain.strip.onTap?(.clip); wait { reads > 1 }; brain.flush()
-        XCTAssertEqual(reads, 2, "отказ без вопроса: пробуем ещё раз на главном потоке"); XCTAssertNotNil(brain.strip.note); type("а"); brain.flush(); XCTAssertNil(brain.strip.note); XCTAssertEqual(field.before, "а")
-        brain.clip.source.read = { reads += 1; Thread.sleep(forTimeInterval: 0.5); return nil }; brain.strip.onTap?(.clip); wait { self.brain.strip.note != nil }; RunLoop.main.run(until: Date().addingTimeInterval(0.6)); XCTAssertEqual(reads, 3, "человек сам отказал: второй раз не спрашиваем")
+        XCTAssertEqual(reads, 2, "отказ без вопроса: пробуем ещё раз на главном потоке"); XCTAssertTrue(brain.strip.asks); type("а"); brain.flush(); XCTAssertFalse(brain.strip.asks); XCTAssertEqual(field.before, "а")
+        brain.clip.source.read = { reads += 1; Thread.sleep(forTimeInterval: 0.5); return nil }; brain.strip.onTap?(.clip); wait { self.brain.strip.asks }; RunLoop.main.run(until: Date().addingTimeInterval(0.6)); XCTAssertEqual(reads, 3, "человек сам отказал: второй раз не спрашиваем")
     }
     func testCopiedTextAgesAndCanBeOff() {
         Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
@@ -164,7 +164,13 @@ final class KeyboardTests: XCTestCase {
     func testLastWordIsFixedWhenFingerRests() {
         type("он понялчтткриво"); XCTAssertEqual(field.before, "он понялчтткриво"); wait { self.field.before != "он понялчтткриво" }; XCTAssertEqual(field.before, "он понял, что криво")
         type(" "); XCTAssertEqual(field.before, "он понял, что криво "); brain.flush(); brain.strip.onTap?(.undo); XCTAssertEqual(field.before, "он понялчтткриво ")
-        field.before = ""; brain.contextChanged(external: true); type("прмвет"); brain.finishWord(); XCTAssertEqual(field.before, "привет"); type("ик"); XCTAssertEqual(field.before, "приветик")
+        field.before = ""; brain.contextChanged(external: true); type("прмвет"); brain.finishWord(); XCTAssertEqual(field.before, "привет"); type("ик "); XCTAssertEqual(field.before, "приветик ")
+        // остановился посреди слова, а потом допечатал: исправляем так, как будто паузы не было
+        func fresh(_ s: String) { field.before = s; brain.contextChanged(external: true) }
+        for (a, b, want) in [("какде", "ла", "ну как дела "), ("прмве", "т", "ну привет "), ("понялчто", "криво", nil), ("приветка", "кдела", nil), ("незн", "аю", nil), ("спосиб", "о", nil)] as [(String, String, String?)] {
+            fresh("ну "); type(a + b + " "); let whole = field.before
+            fresh("ну "); type(a); brain.finishWord(); type(b + " "); XCTAssertEqual(field.before, whole, "пауза ничего не должна менять"); if let want { XCTAssertEqual(field.before, want) }
+        }
         // человек сам заметил опечатку и стирает: стираем букву, а не отменяем исправление
         field.before = ""; brain.contextChanged(external: true); type("прмвет"); brain.finishWord(); brain.press(.backspace, repeated: false); XCTAssertEqual(field.before, "приве")
     }

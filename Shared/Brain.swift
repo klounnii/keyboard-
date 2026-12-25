@@ -51,7 +51,8 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Переключились с другой — в нём ещё высота прежней. `past` — какой высоты «Клава» была в прошлый раз.
     static func isBare(first h: CGFloat, width: CGFloat, compact: Bool, past: CGFloat) -> Bool {
         guard glass(width: width, compact: compact) > 0 else { return false }; let own = height(width: width, compact: compact)
-        return KeyStyle.latest ? ![own, own + 17, past].contains { abs($0 - h) < 1 } : !(210...240).contains(h - own)   // iOS 26, замеры: со стеклом +218 и +228, без него +201 и +262
+        if KeyStyle.latest { return h < own - 15 || abs(h - own - 41) < 2 }   // iOS 27, замеры: со стеклом −10, 0, +17 и +58, без него −20 и +41
+        return !(210...240).contains(h - own)   // iOS 26, замеры: со стеклом +218 и +228, без него +201 и +262
     }
     static func height(width: CGFloat, compact: Bool) -> CGFloat { stripHeight(width: width, compact: compact) + KeyboardView.height(width: width, compact: compact) }
     // MARK: скопированное
@@ -64,8 +65,11 @@ final class Brain: UIView, KeyboardViewDelegate {
     private func pasteClip() {
         if !taps.isEmpty { closeWord() }; clip.take { [weak self] s in
             guard let self else { return }; guard case .text(let s) = s else { self.clipDenied = s == .denied; self.refresh(); return }
-            self.input?.insert(s); self.pasted = String(s.suffix(60)); self.taps = []; self.last = nil; self.autoSpace = false; self.updateShift(); self.refresh()
+            self.insertPasted(s)
         }
+    }
+    private func insertPasted(_ s: String) {
+        clipDenied = false; input?.insert(s); pasted = String(s.suffix(60)); taps = []; last = nil; autoSpace = false; updateShift(); refresh()
     }
     /// Вставленное не исправляем: там может быть ссылка, логин или чужие слова.
     private var pasted = ""
@@ -76,7 +80,7 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
+        clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; strip.onPasted = { [weak self] s in guard let self else { return }; if !self.taps.isEmpty { self.closeWord() }; self.clip.took(); self.insertPasted(s) }; addSubview(strip); addSubview(keys)
         if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
         keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
@@ -167,7 +171,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             if keys.page != .letters, c != ":" { /* как у Apple: остаёмся на цифрах до пробела */ }
         } else {
             autoSpace = false
-            if c.isLetter || c == "-" || c == "'" { if let tap { taps.append(tap) } else { taps.append(Tap(x: 9, y: 0)) }; last = nil; early = false; rested() } else { closeWord(sep: s) }
+            if c.isLetter || c == "-" || c == "'" { if let tap { taps.append(tap) } else { taps.append(Tap(x: 9, y: 0)) }; if early { resume(t) }; last = nil; rested() } else { closeWord(sep: s) }
             type(s)
         }
         if keys.shift == .on { keys.shift = .off }
@@ -187,8 +191,16 @@ final class Brain: UIView, KeyboardViewDelegate {
     func finishWord() {
         guard smart, search == nil, panel == nil, !keys.busy, taps.count > 2, let t = input, let c = corrector, !isPasted(t.before), t.selected == nil, t.after.first?.isLetter != true else { return }
         guard let e = c.finish(t.before, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower) else { return }
-        put(e, sep: "", in: t); early = true; taps = []; keepLower = false; updateShift(); refresh()
+        put(e, sep: "", in: t); early = true; held = taps; heldLower = keepLower; taps = []; keepLower = false; updateShift(); refresh()
     }
+
+    /// Палец остановился посреди слова, и его уже исправили, а человек печатает дальше: возвращаем набранное, целиком исправим в конце.
+    private func resume(_ t: TextTarget) {
+        early = false; guard let l = last, l.sep.isEmpty, t.before.hasSuffix(l.edit.insert), let tap = taps.last else { return }
+        for _ in 0..<l.edit.insert.count { t.deleteBackward() }
+        t.insert(l.edit.removed); taps = held + [tap]; keepLower = heldLower
+    }
+    private var held: [Tap] = [], heldLower = false
 
     /// Слово закончено: исправляем, учимся, запоминаем для отмены.
     @discardableResult private func closeWord(sep: String = "") -> Bool {
@@ -310,7 +322,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
-        strip.note = clipDenied ? "Разреши вставку: Настройки → Клава" : nil
+        strip.asks = clipDenied
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {

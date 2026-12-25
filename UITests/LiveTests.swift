@@ -65,7 +65,8 @@ final class LiveTests: XCTestCase {
         guard let b = find(app, ["Вставить скопированное"], [.button], wait: 6) else { shot("нет-вставки"); return XCTFail("скопированное не предложено") }
         let seen = Date().addingTimeInterval(8); while b.value as? String != "есть текст", Date() < seen { usleep(200_000) }; print("LIVE \(clock) скопированное: \(b.value ?? "-")")
         shot("clip"); press(b); sleep(2); shot("clip-ask"); print("LIVE \(clock) нажали вставку")
-        for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 12) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
+        for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 4) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
+        if !text.contains("из буфера"), let ok = find(app, ["Вставить", "Paste"], [.button, .any], wait: 3) { print("LIVE \(clock) iOS не отдала текст, жмём её кнопку \(ok.frame)"); shot("clip-system"); press(ok); sleep(2) }
         let end = Date().addingTimeInterval(8); while !text.contains("из буфера"), Date() < end { usleep(300_000) }
         shot("clip-done"); print("LIVE вставка:", text); XCTAssertTrue(text.hasSuffix("из буфера"), "не вставилось: \(text)"); type(" ")
     }
@@ -116,12 +117,12 @@ final class LiveTests: XCTestCase {
     /// Касания ровно между клавишами. Система отдаёт их расширению, только если фон там не прозрачный.
     private func gaps() {
         func at(_ x: CGFloat, _ y: CGFloat) { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
-        let was = text.count; var taps = 0
+        var got = 0, taps = 0
         for (a, b, under) in [("п", "р", "и"), ("в", "а", "с"), ("о", "л", "ь"), ("е", "н", "п")] {
             let l = key(a).frame, r = key(b).frame, d = key(under).frame, x = (l.maxX + r.minX) / 2, y = (l.maxY + d.minY) / 2
-            at(x, l.midY); at(l.midX, y); at(x, y); taps += 3
+            for p in [(x, l.midY), (l.midX, y), (x, y)] { let was = text.count; at(p.0, p.1); let end = Date().addingTimeInterval(2); while text.count == was, Date() < end { usleep(100_000) }; got += text.count > was ? 1 : 0; taps += 1; type(" ") }
         }
-        sleep(1); shot("gaps"); print("LIVE между клавишами:", text.count - was, "из", taps); XCTAssertEqual(text.count - was, taps, "нажатия между клавишами теряются")
+        sleep(1); shot("gaps"); print("LIVE между клавишами:", got, "из", taps); XCTAssertEqual(got, taps, "нажатия между клавишами теряются")
     }
 
     /// Родное меню эмодзи: снимки и рамки, по ним сделано меню «Клавы».
