@@ -59,14 +59,24 @@ private struct FieldCheck: UIViewControllerRepresentable {
         }
         /// Сам сбой в симуляторе случается не всегда, поэтому кладём «забытые» клавиши туда же, где их оставляет iOS: в `_UIKBCompatInputView`, под чужую клавиатуру.
         private func leave() {
-            var host: UIView?, tree = ""
-            func go(_ v: UIView, _ n: Int) { let c = NSStringFromClass(type(of: v)); tree += "\(n):\(c) \(Int(v.frame.width))x\(Int(v.frame.height)); "; if c.contains("CompatInputView") { host = v }; v.subviews.forEach { go($0, n + 1) } }
-            if let w = field.inputAccessoryView?.window { go(w, 0) }; put.accessibilityValue = (host == nil ? "некуда: " : "есть: ") + tree
+            var host: UIView?, spare: UIView?, tree = ""
+            func go(_ v: UIView, _ n: Int) {
+                let c = NSStringFromClass(type(of: v)); tree += "\(n):\(c) \(Int(v.frame.minY))+\(Int(v.frame.width))x\(Int(v.frame.height)); "
+                if c.contains("CompatInputView") { host = v } else if c.contains("Remote"), !c.contains("Placeholder"), !(v is UIWindow), v.frame.height > 100 { spare = v.superview }
+                v.subviews.forEach { go($0, n + 1) }
+            }
+            // Окно с панелью клавиатуры системное, в обычном списке окон его нет.
+            let ask = NSSelectorFromString("allWindowsIncludingInternalWindows:onlyVisibleWindows:")
+            if let m = class_getClassMethod(UIWindow.self, ask) {
+                typealias Ask = @convention(c) (AnyClass, Selector, Bool, Bool) -> NSArray?
+                for case let w as UIWindow in unsafeBitCast(method_getImplementation(m), to: Ask.self)(UIWindow.self, ask, true, false) ?? [] where w !== view.window { go(w, 0) }
+            }
+            host = host ?? spare; put.accessibilityValue = (host == nil ? "некуда: " : "есть: ") + tree
             guard let host else { return }
-            let keys = UIView(frame: host.bounds), dark = traitCollection.userInterfaceStyle == .dark, w = host.bounds.width / 10; keys.isUserInteractionEnabled = false
+            let keys = UIView(frame: host.bounds), dark = traitCollection.userInterfaceStyle == .dark, w = host.bounds.width / 10, top = max(0, host.bounds.height - 340) + 30; keys.isUserInteractionEnabled = false
             for (r, row) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
                 for (i, c) in row.enumerated() {
-                    let l = UILabel(frame: CGRect(x: (host.bounds.width - w * CGFloat(row.count)) / 2 + w * CGFloat(i) + 3, y: 30 + CGFloat(r) * 54, width: w - 6, height: 43))
+                    let l = UILabel(frame: CGRect(x: (host.bounds.width - w * CGFloat(row.count)) / 2 + w * CGFloat(i) + 3, y: top + CGFloat(r) * 54, width: w - 6, height: 43))
                     l.text = String(c); l.textAlignment = .center; l.font = .systemFont(ofSize: 25); l.textColor = dark ? .white : .black; l.backgroundColor = UIColor.white.withAlphaComponent(dark ? 0.25 : 1); l.layer.cornerRadius = 8; l.clipsToBounds = true; keys.addSubview(l)
                 }
             }

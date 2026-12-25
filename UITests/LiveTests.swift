@@ -214,7 +214,7 @@ final class LiveTests: XCTestCase {
             }
             // Симулятор сам клавиши почти не забывает. Кладём их под «Клаву» нарочно: без подложки их обязано быть видно, с ней — нет.
             guard let put = find(app, ["Подложить"], [.button], wait: 3) else { return XCTFail("нет кнопки «Подложить»") }
-            press(put); sleep(2); print("LIVE подложили \(put.value ?? "?")"); shot("put-\(look == .dark ? "dark" : "light")"); guard let part = foreign("подложено") else { return }
+            press(put); sleep(2); let how = "\(put.value ?? "?")"; print("LIVE подложили \(how)"); XCTAssertTrue(how.hasPrefix("есть"), "некуда подложить: проверка ничего не проверяет"); shot("put-\(look == .dark ? "dark" : "light")"); guard let part = foreign("подложено") else { return }
             if bare { XCTAssertGreaterThan(part, 1, "без подложки чужие клавиши не видны: проверка ничего не проверяет") } else { XCTAssertLessThan(part, 1, "подложенные клавиши видны сквозь «Клаву»") }
             if let n = app.navigationBars.buttons.firstMatch.exists ? app.navigationBars.buttons.firstMatch : nil { press(n); sleep(2) }
         }
