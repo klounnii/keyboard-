@@ -51,7 +51,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:   # iOS 26 и iOS 27, экраны 402, 390 и 440 pt
-        include: ${{ fromJSON(inputs.live || '[{"os": "xcode-27", "model": "e", "only": "testLeftovers"}, {"os": "macos-26", "model": "e", "only": "testLeftovers"}, {"os": "xcode-27", "model": "e", "only": "testLeftovers", "bare": "BARE"}, {"os": "macos-26", "model": "Pro"}, {"os": "macos-26", "model": "e"}, {"os": "macos-26", "model": "Max"}, {"os": "xcode-27", "model": "Pro"}, {"os": "xcode-27", "model": "e"}, {"os": "xcode-27", "model": "Max"}, {"os": "xcode-27", "model": "e", "only": "testPlacement"}, {"os": "macos-26", "model": "e", "only": "testPlacement"}]') }}
+        include: >-
+          ${{ fromJSON(inputs.live || '[{"os": "xcode-27", "model": "e", "only": "testLeftovers"}, {"os": "macos-26", "model": "e", "only": "testLeftovers"}, {"os": "xcode-27", "model": "e", "only": "testLeftovers", "bare": "BARE"}, {"os": "macos-26", "model": "Pro"}, {"os": "macos-26", "model": "e"}, {"os": "macos-26", "model": "Max"}, {"os": "xcode-27", "model": "Pro"}, {"os": "xcode-27", "model": "e"}, {"os": "xcode-27", "model": "Max"}, {"os": "xcode-27", "model": "e", "only": "testPlacement"}, {"os": "macos-26", "model": "e", "only": "testPlacement"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env: { MODEL: "${{ matrix.model }}", ONLY: "${{ matrix.only || 'testRealKeyboard' }}", PROBE: 200, BARE: "${{ matrix.bare }}" }   # testPlacement: высота и верх при разных способах открыть клавиатуру
