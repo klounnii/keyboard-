@@ -148,12 +148,22 @@ final class LiveTests: XCTestCase {
         if let b = find(app, ["АБВ", "ABC", "Следующая клавиатура", "Русский"], [.key, .button], wait: 2) { press(b); sleep(2) }; shot("emoji-back")
     }
 
-    /// Выбрать «Клаву» глобусом.
+    /// Выбрать «Клаву» глобусом. По одному касанию с паузами iOS прыгает между двумя последними раскладками, поэтому, если не вышло, берём её из меню долгого нажатия.
     private func choose() {
-        for _ in 0..<4 where !ours {
+        for i in 0..<6 where !ours {
+            if i % 2 == 1, menu() { continue }
             guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954)).tap(); sleep(3); skipIntro(); continue }
             press(g); sleep(3); skipIntro(); shot("globe")
         }
+    }
+    private func menu() -> Bool {
+        let at = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2)?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) ?? app.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.954))
+        at.press(forDuration: 1.2); sleep(1); shot("globe-menu"); let half = app.frame.height * 0.45
+        for a in [app, home] {
+            // Заголовок самого приложения тоже «Клава», но он вверху экрана.
+            for e in a.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Клава' OR label BEGINSWITH 'Klava'")).allElementsBoundByIndex where e.frame.minY > half && e.frame.height < 90 && e.frame.height > 10 { press(e); sleep(4); print("LIVE «Клава» из меню глобуса: \(ours)"); return true }
+        }
+        tree(app, "меню глобуса"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); sleep(1); return false
     }
     /// Как бы ни открыли «Клаву», она той же высоты, что родная, и ничего не прилипает к верхнему краю.
     /// iOS то рисует над чужой клавиатурой пустую полосу, то нет: смотря переключились на неё или открыли заново.
