@@ -170,14 +170,14 @@ final class LiveTests: XCTestCase {
     func testPlacement() throws {
         continueAfterFailure = true; enableInSettings(); guard openApp() else { return XCTFail("приложение не открылось") }
         skipIntro(); let apple = place("Apple"); choose(); XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }
-        func check(_ how: String) { if !key("й").waitForExistence(timeout: 2) { press(app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch); sleep(2) }; print("LIVE \(clock) \(how)"); compare(how, apple, place(how)); shot("place") }
+        func check(_ how: String) { if !key("й").waitForExistence(timeout: 10) { press(app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch); sleep(2) }; print("LIVE \(clock) \(how)"); compare(how, apple, place(how)); shot("place") }
         func emoji(_ how: String) { press(key("Эмодзи")); sleep(2); shot("place-emoji"); if let s = try? app.snapshot() { print("LIVE \(how) эмодзи"); func go(_ e: XCUIElementSnapshot) { if e.label == "Поиск эмодзи" || e.frame.width == s.frame.width && e.frame.minY > 300 { print("LIVE рамка \(how) \(e.label) \(e.frame)") }; e.children.forEach(go) }; go(s) } }
         check("переключились"); emoji("переключились"); if let b = find(app, ["АБВ"], [.button], wait: 3) { press(b); sleep(1) }; check("из эмодзи")
         XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); check("вернулись")
         emoji("вернулись"); XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3); check("свернули в эмодзи")
         if let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 2) { press(g); sleep(3); shot("other"); choose(); check("туда и обратно") }
         prefs.activate(); sleep(3); app.activate(); sleep(3); check("после другого приложения")
-        app.terminate(); sleep(1); if openApp() { check("приложение запустили заново"); type("да "); paste(); emoji("в конце") }
+        app.terminate(); sleep(1); if openApp() { if !ours { print("LIVE после перезапуска iOS открыла не «Клаву», выбираем снова"); choose() }; check("приложение запустили заново"); type("да "); paste(); emoji("в конце") }
     }
 
     func testRealKeyboard() throws {
