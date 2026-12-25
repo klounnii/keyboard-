@@ -9,12 +9,10 @@ final class Strip: UIView {
     var showsTranslate = true { didSet { translate.isHidden = !showsTranslate || translating; setNeedsLayout() } }
     /// Вставка скопированного, значок справа. nil — выключена, свежее скопированное значок показывает ярче.
     var clip: Clip.State? { didSet { guard clip != oldValue else { return }; showPaste(from: oldValue) } }
-    /// iOS не отдала скопированное. Вместо подсказок показываем её собственную кнопку «Вставить»: ей разрешение не нужно.
-    var asks = false { didSet { if asks != oldValue { askSystem() } } }
-    var onPasted: ((String) -> Void)?
-    private let systemPaste = UIView()
+    /// Короткая подсказка вместо слов: например, что iOS не дала вставить. Её собственная кнопка «Вставить» (UIPasteControl) в клавиатуре не рисуется.
+    var note: String? { didSet { if note != oldValue { noteLabel.text = note } } }
     private(set) var translating = false
-    private let translate = UIButton(type: .system), insert = UIButton(type: .system), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
+    private let translate = UIButton(type: .system), insert = UIButton(type: .system), noteLabel = UILabel(), slots = (0..<3).map { _ in UIButton(type: .custom) }, lines = (0..<2).map { _ in UIView() }
     private let back = UIView(), effect = EffectView()
     private var actions: [Tap?] = [nil, nil, nil], marked = -1, drawn = ["", "", ""]   // drawn: что уже нарисовано, чтобы не перекладывать кнопки зря
     // переводчик
@@ -28,7 +26,7 @@ final class Strip: UIView {
             s.addAction(UIAction { [weak self] _ in if let a = self?.actions[i] { self?.onTap?(a) } }, for: .touchUpInside); addSubview(s)
         }
         lines.forEach(addSubview); effect.isUserInteractionEnabled = false; addSubview(effect)
-        systemPaste.isHidden = true; addSubview(systemPaste)
+        noteLabel.font = .systemFont(ofSize: 15); noteLabel.textAlignment = .center; noteLabel.adjustsFontSizeToFitWidth = true; noteLabel.minimumScaleFactor = 0.7; noteLabel.isHidden = true; addSubview(noteLabel)
         func icon(_ b: UIButton, _ n: String, _ l: String, _ t: Tap) {
             b.setImage(EmojiIcons.image(n), for: .normal); b.accessibilityLabel = l; b.addAction(UIAction { [weak self] _ in self?.onTap?(t) }, for: .touchUpInside)
         }
@@ -55,7 +53,7 @@ final class Strip: UIView {
         back.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.22) : UIColor(white: 1, alpha: 0.9)
         lines.forEach { $0.backgroundColor = c.withAlphaComponent(0.18) }
         [translate, paste, close, langButton].forEach { $0.tintColor = c.withAlphaComponent(0.75) }
-        paintPaste()
+        noteLabel.textColor = c.withAlphaComponent(0.6); paintPaste()
         langs.subviews.compactMap { $0 as? UIButton }.forEach { $0.tintColor = c }
         result.setTitleColor(c, for: .normal); result.backgroundColor = style.dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 1, alpha: 0.7)
     }
@@ -65,14 +63,14 @@ final class Strip: UIView {
         let W = bounds.width, H = bounds.height - roof, low = H < 40, lift: CGFloat = low ? 3 : 0, C = H - lift, left: CGFloat = showsTranslate ? Strip.side : 0, right: CGFloat = clip == nil ? 0 : Strip.side
         // Оба значка на одном расстоянии от краёв, над серединами крайних клавиш.
         translate.frame = CGRect(x: 0, y: 0, width: Strip.side + 4, height: H); insert.frame = CGRect(x: W - Strip.side - 4, y: 0, width: Strip.side + 4, height: H)
-        let tall = min(C, 32), broad = min(150, W - left - right - 12); systemPaste.frame = CGRect(x: left + (W - left - right - broad) / 2, y: (C - tall) / 2, width: broad, height: tall); systemPaste.subviews.first?.frame = systemPaste.bounds
+        noteLabel.frame = CGRect(x: left + 6, y: 0, width: W - left - right - 12, height: C)
         let w = (W - left - right) / 3
         for (i, s) in slots.enumerated() { s.frame = CGRect(x: left + w * CGFloat(i) + 5, y: 0, width: w - 10, height: H) }
         let line = low ? C - 4 : H * 0.48, pad: CGFloat = low ? 0 : 5
         for (i, l) in lines.enumerated() { l.frame = CGRect(x: left + w * CGFloat(i + 1), y: (C - line) / 2, width: 1, height: line) }
         back.frame = CGRect(x: left + w + 3, y: pad, width: w - 6, height: C - pad * 2); effect.frame = CGRect(x: left + w, y: 0, width: w, height: C)
         (slots + [translate, insert, langButton, close, paste]).forEach { $0.contentEdgeInsets = UIEdgeInsets(top: roof, left: 0, bottom: lift, right: 0); $0.frame.size.height = bounds.height }
-        ([systemPaste, back, effect] + lines).forEach { $0.frame.origin.y += roof }; bar.frame = bounds
+        ([noteLabel, back, effect] + lines).forEach { $0.frame.origin.y += roof }; bar.frame = bounds
         langButton.frame = CGRect(x: 4, y: 0, width: 52, height: bounds.height); close.frame = insert.frame; paste.frame = CGRect(x: W - 84, y: 0, width: 36, height: bounds.height)
         result.frame = CGRect(x: 58, y: low ? 0 : 4, width: W - 146, height: low ? C : H - 8); fitResult(); langs.frame = CGRect(x: 58, y: (C - 40) / 2, width: W - 146, height: 40)
         result.frame.origin.y += roof; langs.frame.origin.y += roof
@@ -90,22 +88,6 @@ final class Strip: UIView {
         guard clip == .fresh, old != nil, !insert.isHidden else { return }   // только что скопировали: значок один раз подпрыгивает
         insert.transform = CGAffineTransform(scaleX: 1.35, y: 1.35); UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 0.45, initialSpringVelocity: 0, options: .allowUserInteraction) { self.insert.transform = .identity }
     }
-
-    private func askSystem() {
-        #if canImport(os)
-        systemPaste.subviews.forEach { $0.removeFromSuperview() }
-        if asks {
-            let f = UIPasteControl.Configuration(); f.displayMode = .iconAndLabel; f.cornerStyle = .capsule; f.baseBackgroundColor = .systemBlue; f.baseForegroundColor = .white
-            let b = UIPasteControl(configuration: f); pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self); b.target = self; b.frame = systemPaste.bounds; systemPaste.addSubview(b)
-        }
-        #endif
-    }
-    #if canImport(os)
-    override func paste(itemProviders: [NSItemProvider]) {
-        guard let p = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
-        _ = p.loadObject(ofClass: NSString.self) { [weak self] x, _ in let s = x as? String; DispatchQueue.main.async { if let s { self?.onPasted?(s) } } }
-    }
-    #endif
 
     /// undo — слово, которое можно вернуть; ghost — хвост, который допишет касание.
     func show(_ s: Suggestions, undo: String?) {
@@ -125,16 +107,16 @@ final class Strip: UIView {
         for k in [1, 0, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); titles[k] = t(i.element.text); actions[k] = .item(i.offset) }
         for (i, b) in slots.enumerated() { let k = titles[i].map { "\($0.string)|\(ghost && i == 1)|\(style.dark)" } ?? ""; if drawn[i] != k { drawn[i] = k; b.setAttributedTitle(titles[i], for: .normal) }; b.isHidden = translating || (i == 1 && effect.playing) }
         back.isHidden = marked < 0 || translating || effect.playing; lines.forEach { $0.isHidden = translating }
-        let told = asks && !translating && !effect.playing; systemPaste.isHidden = !told
+        let told = note != nil && !translating && !effect.playing; noteLabel.isHidden = !told
         if told { slots.forEach { $0.isHidden = true }; lines.forEach { $0.isHidden = true }; back.isHidden = true }
     }
     func celebrate(_ word: String, from old: String, _ s: Settings) {
         guard !translating, s.effect != .none, !s.eco else { return }
-        systemPaste.isHidden = true; layoutIfNeeded(); slots[1].isHidden = true; back.isHidden = true
+        noteLabel.isHidden = true; layoutIfNeeded(); slots[1].isHidden = true; back.isHidden = true
         effect.play(word, from: old, s, base: style.text) { [weak self] in guard let self else { return }; self.slots[1].isHidden = self.translating; self.back.isHidden = self.marked < 0 || self.translating }
     }
     func setTranslating(_ on: Bool, code: String) {
-        translating = on; bar.isHidden = !on; systemPaste.isHidden = on || !asks; insert.isHidden = on || clip == nil; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
+        translating = on; bar.isHidden = !on; noteLabel.isHidden = on || note == nil; insert.isHidden = on || clip == nil; translate.isHidden = on || !showsTranslate; slots.forEach { $0.isHidden = on }; lines.forEach { $0.isHidden = on }; if on { back.isHidden = true; effect.stop() }
         langs.isHidden = true; result.isHidden = false; setTranslation("Печатай: перевод сам встанет в поле", ready: false); setCode(code)
     }
     /// Синяя галочка: перевод набранного уже в поле. У скопированного текста она ставит перевод в поле по касанию.

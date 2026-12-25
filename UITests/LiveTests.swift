@@ -65,8 +65,7 @@ final class LiveTests: XCTestCase {
         guard let b = find(app, ["Вставить скопированное"], [.button], wait: 6) else { shot("нет-вставки"); return XCTFail("скопированное не предложено") }
         let seen = Date().addingTimeInterval(8); while b.value as? String != "есть текст", Date() < seen { usleep(200_000) }; print("LIVE \(clock) скопированное: \(b.value ?? "-")")
         shot("clip"); press(b); sleep(2); shot("clip-ask"); print("LIVE \(clock) нажали вставку")
-        for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 4) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
-        if !text.contains("из буфера"), let ok = find(app, ["Вставить", "Paste"], [.button, .any], wait: 3) { print("LIVE \(clock) iOS не отдала текст, жмём её кнопку \(ok.frame)"); shot("clip-system"); press(ok); sleep(2) }
+        for a in text.contains("из буфера") ? [] : [home, app] { if let ok = find(a, ["Разрешить вставку", "Allow Paste"], [.button], wait: 12) { print("LIVE \(clock) iOS спросила о вставке"); press(ok); sleep(2); break } }
         let end = Date().addingTimeInterval(8); while !text.contains("из буфера"), Date() < end { usleep(300_000) }
         shot("clip-done"); print("LIVE вставка:", text); XCTAssertTrue(text.hasSuffix("из буфера"), "не вставилось: \(text)"); type(" ")
     }

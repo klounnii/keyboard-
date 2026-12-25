@@ -139,8 +139,8 @@ final class KeyboardTests: XCTestCase {
     func testRefusedPasteSaysWhatToDo() {
         Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }
         var reads = 0; brain.clip.source = .init(count: { 3 }, has: { true }, read: { reads += 1; return nil }); watch(); brain.strip.onTap?(.clip); wait { reads > 1 }; brain.flush()
-        XCTAssertEqual(reads, 2, "отказ без вопроса: пробуем ещё раз на главном потоке"); XCTAssertTrue(brain.strip.asks); type("а"); brain.flush(); XCTAssertFalse(brain.strip.asks); XCTAssertEqual(field.before, "а")
-        brain.clip.source.read = { reads += 1; Thread.sleep(forTimeInterval: 0.5); return nil }; brain.strip.onTap?(.clip); wait { self.brain.strip.asks }; RunLoop.main.run(until: Date().addingTimeInterval(0.6)); XCTAssertEqual(reads, 3, "человек сам отказал: второй раз не спрашиваем")
+        XCTAssertEqual(reads, 2, "отказ без вопроса: пробуем ещё раз на главном потоке"); XCTAssertNotNil(brain.strip.note); type("а"); brain.flush(); XCTAssertNil(brain.strip.note); XCTAssertEqual(field.before, "а")
+        brain.clip.source.read = { reads += 1; Thread.sleep(forTimeInterval: 0.5); return nil }; brain.strip.onTap?(.clip); wait { self.brain.strip.note != nil }; RunLoop.main.run(until: Date().addingTimeInterval(0.6)); XCTAssertEqual(reads, 3, "человек сам отказал: второй раз не спрашиваем")
     }
     func testCopiedTextAgesAndCanBeOff() {
         Clip.reset(); defer { Clip.reset(); brain.watchClipboard(false) }

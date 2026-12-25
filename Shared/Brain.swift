@@ -80,7 +80,7 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; strip.onPasted = { [weak self] s in guard let self else { return }; if !self.taps.isEmpty { self.closeWord() }; self.clip.took(); self.insertPasted(s) }; addSubview(strip); addSubview(keys)
+        clip.onChange = { [weak self] in guard let self, self.watch != nil else { return }; self.strip.clip = self.clip.state }; keys.delegate = self; strip.onTap = { [weak self] in self?.tapped($0) }; addSubview(strip); addSubview(keys)
         if let r = Store.dictionary(.ru), let e = Store.dictionary(.en) { corrector = Corrector(ru: r, en: e, commas: Store.commas(), tsya: Store.commas("tsya.bin"), slang: Store.slang()) }
         if let c = corrector { DispatchQueue.global(qos: .userInitiated).async { c.warm() } }
         keys.lang = Lang(rawValue: UserDefaults.standard.string(forKey: "lang") ?? "ru") ?? .ru
@@ -322,7 +322,7 @@ final class Brain: UIView, KeyboardViewDelegate {
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
-        strip.asks = clipDenied
+        strip.note = clipDenied ? "iOS не дала: зажми поле и выбери «Вставить»" : nil
         strip.show(suggestions, undo: undoWord)
     }
     private func tapped(_ a: Strip.Tap) {
