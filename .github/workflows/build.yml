@@ -2,11 +2,13 @@ name: IPA
 on:
   push:
   workflow_dispatch:
+    inputs:
+      live: { description: "Только эти сквозные проверки, список JSON. Пусто — всё", default: "" }
 permissions: { contents: read }
-concurrency: { group: "ipa-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "ipa-${{ github.ref }}${{ inputs.live && '-live' }}", cancel-in-progress: true }
 jobs:
   ipa:
-    if: ${{ !contains(github.event.head_commit.message, '[live]') }}
+    if: ${{ !inputs.live && !contains(github.event.head_commit.message, '[live]') }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -20,7 +22,7 @@ jobs:
   # Машин macOS часто не хватает: файл для установки собираем первым, проверки ждут его.
   tests:
     needs: ipa
-    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[live]') }}
+    if: ${{ !cancelled() && !inputs.live && !contains(github.event.head_commit.message, '[live]') }}
     strategy:
       fail-fast: false
       matrix: { os: [macos-26, xcode-27] }   # iOS 26 и iOS 27
@@ -49,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:   # iOS 26 и iOS 27, экраны 402, 390 и 440 pt
-        include: [{ os: xcode-27, model: e, only: testLeftovers }, { os: macos-26, model: e, only: testLeftovers }, { os: xcode-27, model: e, only: testLeftovers, bare: BARE }, { os: macos-26, model: Pro }, { os: macos-26, model: e }, { os: macos-26, model: Max }, { os: xcode-27, model: Pro }, { os: xcode-27, model: e }, { os: xcode-27, model: Max }, { os: xcode-27, model: e, only: testPlacement }, { os: macos-26, model: e, only: testPlacement }]
+        include: ${{ fromJSON(inputs.live || '[{"os": "xcode-27", "model": "e", "only": "testLeftovers"}, {"os": "macos-26", "model": "e", "only": "testLeftovers"}, {"os": "xcode-27", "model": "e", "only": "testLeftovers", "bare": "BARE"}, {"os": "macos-26", "model": "Pro"}, {"os": "macos-26", "model": "e"}, {"os": "macos-26", "model": "Max"}, {"os": "xcode-27", "model": "Pro"}, {"os": "xcode-27", "model": "e"}, {"os": "xcode-27", "model": "Max"}, {"os": "xcode-27", "model": "e", "only": "testPlacement"}, {"os": "macos-26", "model": "e", "only": "testPlacement"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env: { MODEL: "${{ matrix.model }}", ONLY: "${{ matrix.only || 'testRealKeyboard' }}", PROBE: 200, BARE: "${{ matrix.bare }}" }   # testPlacement: высота и верх при разных способах открыть клавиатуру
