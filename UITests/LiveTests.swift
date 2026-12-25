@@ -181,6 +181,40 @@ final class LiveTests: XCTestCase {
         app.terminate(); sleep(1); if openApp() { if !ours { print("LIVE после перезапуска iOS открыла не «Клаву», выбираем снова"); choose() }; check("приложение запустили заново"); type("да "); paste(); emoji("в конце") }
     }
 
+    /// Яркость точек в полосе клавиш. Для сравнения двух снимков одной и той же раскладки.
+    private func pixels(_ r: CGRect) -> [UInt8] {
+        guard let c = XCUIScreen.main.screenshot().image.cgImage else { return [] }; let k = CGFloat(c.width) / app.frame.width
+        guard let p = c.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)) else { return [] }
+        let w = Int(r.width), h = Int(r.height); var d = [UInt8](repeating: 0, count: w * h)
+        d.withUnsafeMutableBytes { b in CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.draw(p, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        return d
+    }
+    /// После переключения с родной клавиатуры на «Клаву» и обратно под клавишами ничего не просвечивает.
+    func testLeftovers() throws {
+        let bare = ProcessInfo.processInfo.environment["BARE"] == "1"
+        continueAfterFailure = true; enableInSettings(); guard openApp() else { return XCTFail("приложение не открылось") }
+        skipIntro(); choose(); XCTAssertTrue(ours, "система не показала «Клаву»"); guard ours else { return }
+        for look in [XCUIDevice.Appearance.dark, .light] {
+            XCUIDevice.shared.appearance = look; let name = look == .dark ? "темно" : "светло"; sleep(2)
+            guard let b = find(app, ["Проверка полей"], [.button], wait: 5) else { tree(app, "нет экрана проверки"); return XCTFail("нет экрана проверки") }
+            press(b); sleep(4); if !ours { choose() }; guard ours else { return XCTFail("«Клава» не открылась на экране проверки") }
+            let a = key("й").frame, z = key("Пробел").frame, area = CGRect(x: 6, y: a.minY, width: app.frame.width - 12, height: z.maxY - a.minY)
+            shot("clean-\(look == .dark ? "dark" : "light")"); let clean = pixels(area); XCTAssertFalse(clean.isEmpty)
+            for i in 1...3 {
+                guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 3) else { return XCTFail("нет глобуса") }
+                press(g); sleep(2); if i == 1 { shot("apple") }; choose(); sleep(2); guard ours else { return XCTFail("«Клава» не вернулась") }
+                shot("back-\(look == .dark ? "dark" : "light")-\(i)"); let now = pixels(area); guard now.count == clean.count else { return XCTFail("клавиши сместились") }
+                // Ровный сдвиг тона допустим, фигуры — нет: вычитаем средний сдвиг и смотрим, что осталось.
+                let d = zip(now, clean).map { Int($0) - Int($1) }, mid = d.sorted()[d.count / 2], bad = d.filter { abs($0 - mid) > 12 }.count
+                let part = Double(bad) / Double(d.count) * 100; print("LIVE следы \(name) \(i): сдвиг \(mid), чужого \((part * 100).rounded() / 100)%, больше всего \(d.map { abs($0 - mid) }.max() ?? 0)")
+                if bare { continue }   // собрано без подложки: здесь следы и должны быть, это проверка самой проверки
+                XCTAssertLessThan(part, 1, "под «Клавой» просвечивают клавиши Apple")
+            }
+            if let n = app.navigationBars.buttons.firstMatch.exists ? app.navigationBars.buttons.firstMatch : nil { press(n); sleep(2) }
+        }
+        XCUIDevice.shared.appearance = .dark
+    }
+
     func testRealKeyboard() throws {
         continueAfterFailure = true
         enableInSettings()

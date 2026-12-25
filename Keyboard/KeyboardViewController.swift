@@ -16,6 +16,12 @@ final class KeyboardViewController: UIInputViewController, TextTarget {
         let h = content(UIScreen.main.bounds.width), safe = view.safeAreaLayoutGuide
         tall = view.heightAnchor.constraint(equalToConstant: h); tall.priority = .init(999); body = brain.heightAnchor.constraint(equalToConstant: h)
         NSLayoutConstraint.activate([brain.leadingAnchor.constraint(equalTo: safe.leadingAnchor), brain.trailingAnchor.constraint(equalTo: safe.trailingAnchor), brain.bottomAnchor.constraint(equalTo: safe.bottomAnchor), body, tall])
+        #if !BARE   // с BARE сквозной тест проверяет сам себя: без подложки чужие клавиши должны быть видны
+        if KeyStyle.modern, UIDevice.current.userInterfaceIdiom == .phone {
+            let b = Backdrop(); b.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(b, at: 0); brain.backdrop = b
+            NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo: view.leadingAnchor), b.trailingAnchor.constraint(equalTo: view.trailingAnchor), b.topAnchor.constraint(equalTo: brain.topAnchor), b.bottomAnchor.constraint(equalTo: brain.bottomAnchor)])
+        }
+        #endif
         brain.onResize = { [weak self] in self?.resize() }
         brain.onSystemKeyboards = { [weak self] in self?.advanceToNextInputMode() }
     }

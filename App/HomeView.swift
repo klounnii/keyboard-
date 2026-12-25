@@ -30,7 +30,11 @@ struct HomeView: View {
                     Chart(week, id: \.0) { d in BarMark(x: .value("День", d.0, unit: .day), y: .value("Исправления", d.1)).cornerRadius(4) }
                         .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) } }.frame(height: 150).padding(.vertical, 6)
                 }
-            }.navigationTitle("Клава").onAppear { if let i = CommandLine.arguments.firstIndex(of: "-try") { text = CommandLine.arguments.dropFirst(i + 1).first ?? ""; focus = true } }
+            }
+            #if DEBUG
+            .toolbar { NavigationLink("Проверка полей") { FieldCheck() } }
+            #endif
+            .navigationTitle("Клава").onAppear { if let i = CommandLine.arguments.firstIndex(of: "-try") { text = CommandLine.arguments.dropFirst(i + 1).first ?? ""; focus = true } }
         }
     }
     private var week: [(Date, Int)] {
@@ -41,3 +45,20 @@ struct Stat: View {
     let value: String, title: String
     var body: some View { VStack(alignment: .leading, spacing: 2) { Text(value).font(.title.weight(.semibold)).monospacedDigit(); Text(title).font(.footnote).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
 }
+
+#if DEBUG
+/// Для сквозного теста: поле с полоской над клавиатурой, которое само берёт фокус. Только в таком iOS забывает под чужой клавиатурой клавиши родной.
+private struct FieldCheck: UIViewControllerRepresentable {
+    final class Screen: UIViewController {
+        let field = UITextField()
+        override func viewDidLoad() {
+            super.viewDidLoad(); view.backgroundColor = UIColor(red: 0.2, green: 0.25, blue: 0.75, alpha: 1); field.backgroundColor = .black; field.textColor = .white; field.accessibilityIdentifier = "check"
+            field.frame = CGRect(x: 20, y: 160, width: 300, height: 44); view.addSubview(field)
+            let bar = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 1)); bar.backgroundColor = .clear; field.inputAccessoryView = bar
+        }
+        override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); field.becomeFirstResponder() }
+    }
+    func makeUIViewController(context: Context) -> Screen { Screen() }
+    func updateUIViewController(_ c: Screen, context: Context) {}
+}
+#endif

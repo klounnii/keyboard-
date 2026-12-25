@@ -125,10 +125,13 @@ final class Brain: UIView, KeyboardViewDelegate {
         corrector?.settings = settings; sound.configure(settings); keys.showsPopups = settings.popups; keys.showsGlobe = needsGlobe || settings.globeKey; strip.showsTranslate = settings.translator; strip.setCode(settings.translateTo); theme()
         if settings.haptics { haptic.prepare() }
     }
+    /// Подложка под клавиатурой. Её ставит контроллер: она шире клавиш, когда телефон лежит.
+    var backdrop: Backdrop? { didSet { theme() } }
     private func theme() {
         let s = KeyStyle(dark: settings.theme == .dark || (settings.theme == .system && systemDark)); keys.style = s; strip.style = s; (panel as? EmojiPanel)?.paint(s); search?.paint(s); tintColor = s.text
         keys.backgroundColor = s.touchable; strip.backgroundColor = s.touchable
-        backgroundColor = settings.theme == .system || s.dark == systemDark ? s.touchable : s.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
+        let solid = settings.theme == .system || s.dark == systemDark ? nil : s.dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1)
+        backgroundColor = backdrop == nil ? solid ?? s.touchable : s.touchable; backdrop?.paint(dark: s.dark, solid: solid)
         refresh()
     }
     private var smart: Bool { !raw && corrector != nil && !settings.paused }

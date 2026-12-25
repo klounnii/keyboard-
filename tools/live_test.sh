@@ -1,11 +1,11 @@
 #!/bin/bash
 # Включает клавиатуру в симуляторе как настоящее расширение и гоняет сквозной тест.
 set -uo pipefail
-cd "$(dirname "$0")/.."; mkdir -p shots; export TEST_RUNNER_SHOTS="$PWD/shots"
+cd "$(dirname "$0")/.."; mkdir -p shots; export TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_BARE="${BARE:+1}"
 pick=$(bash tools/pick_iphone.sh); id=${pick%%|*}; echo "LIVE устройство: ${pick#*|}"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 xcrun simctl boot "$id" & 
-xcodebuild build-for-testing -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES 2>&1 | grep -E "error:|\*\*"
+xcodebuild build-for-testing -project Klava.xcodeproj -scheme Live -destination "id=$id" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES ${BARE:+"SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG BARE"} 2>&1 | grep -E "error:|\*\*"
 wait; xcrun simctl bootstatus "$id" >/dev/null
 xcrun simctl install "$id" build/dd/Build/Products/Debug-iphonesimulator/Klava.app
 xcrun simctl spawn "$id" defaults write -g AppleKeyboards -array "ru_RU@sw=Russian;hw=Automatic" "en_US@sw=QWERTY;hw=Automatic"
