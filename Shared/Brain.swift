@@ -90,7 +90,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews(); let h = Brain.stripHeight(width: bounds.width, compact: isCompact) + roof + extra; strip.roof = roof; keys.popup.room = h - 1
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h); keys.frame = CGRect(x: 0, y: h, width: bounds.width, height: bounds.height - h)
-        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; (panel as? EmojiPanel)?.bare = bare; search?.frame = strip.frame
+        panel?.frame = panel is EmojiPanel ? bounds : keys.frame; (panel as? EmojiPanel)?.compact = isCompact; search?.frame = strip.frame
     }
     private func open(_ p: UIView) { closePanel(); p.tintColor = keys.style.text; panel = p; addSubview(p); keys.isHidden = true; strip.isHidden = p is EmojiPanel; if p is EmojiPanel { onResize?() }; setNeedsLayout() }
     /// Вернуть клавиши. Панель отпускаем чуть позже: её кнопка ещё дорабатывает своё нажатие.
@@ -102,7 +102,7 @@ final class Brain: UIView, KeyboardViewDelegate {
     /// Насколько клавиатура сейчас выше обычного: меню эмодзи и поиск у Apple выше клавиш.
     var extra: CGFloat {
         if search != nil { return EmojiSearch.extra }; guard panel is EmojiPanel, bounds.width > 0 else { return 0 }
-        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact, bare: bare).height - Brain.height(width: bounds.width, compact: isCompact) - roof)
+        return max(0, EmojiPanel.shape(width: bounds.width, compact: isCompact).height - Brain.height(width: bounds.width, compact: isCompact) - roof)
     }
     /// Телефон лежит. Знает контроллер, без него судим по высоте.
     var compact: Bool?

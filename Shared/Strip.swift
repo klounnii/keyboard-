@@ -22,7 +22,7 @@ final class Strip: UIView {
         super.init(frame: frame)
         back.layer.cornerRadius = KeyStyle.modern ? 9 : 6; back.isHidden = true; addSubview(back)
         for (i, s) in slots.enumerated() {
-            s.titleLabel?.font = .systemFont(ofSize: 17); s.titleLabel?.lineBreakMode = .byTruncatingMiddle; s.titleLabel?.adjustsFontSizeToFitWidth = true; s.titleLabel?.minimumScaleFactor = 0.7
+            s.titleLabel?.font = .systemFont(ofSize: Strip.words); s.titleLabel?.lineBreakMode = .byTruncatingMiddle; s.titleLabel?.adjustsFontSizeToFitWidth = true; s.titleLabel?.minimumScaleFactor = 0.7
             s.addAction(UIAction { [weak self] _ in if let a = self?.actions[i] { self?.onTap?(a) } }, for: .touchUpInside); addSubview(s)
         }
         lines.forEach(addSubview); effect.isUserInteractionEnabled = false; addSubview(effect)
@@ -79,6 +79,8 @@ final class Strip: UIView {
 
     /// Столько места у края занимает значок; его середина в 23 pt от края.
     private static let side: CGFloat = 42
+    /// Размер слов в подсказках. У Apple 17, но мелковато.
+    static let words: CGFloat = 20
     /// Пустое место над содержимым, когда система не рисует своё стекло. Касания там тоже наши.
     var roof: CGFloat = 0 { didSet { if roof != oldValue { setNeedsLayout() } } }
     var sideIcons: [CGRect] { [translate.frame, insert.frame] }; var slotFrames: [CGRect] { slots.map(\.frame) }; var textMidY: CGFloat { back.frame.midY }
@@ -92,7 +94,7 @@ final class Strip: UIView {
     /// undo — слово, которое можно вернуть; ghost — хвост, который допишет касание.
     func show(_ s: Suggestions, undo: String?) {
         var titles: [NSAttributedString?] = [nil, nil, nil]; actions = [nil, nil, nil]; marked = -1; var ghost = false
-        let f = UIFont.systemFont(ofSize: 17), c = style.text
+        let f = UIFont.systemFont(ofSize: Strip.words), c = style.text
         func t(_ x: String, _ a: CGFloat = 1) -> NSAttributedString { NSAttributedString(string: x, attributes: [.font: f, .foregroundColor: c.withAlphaComponent(a)]) }
         var items = Array(s.items.enumerated())
         if let undo { titles[0] = t("↩︎ " + undo); actions[0] = .undo }
@@ -100,7 +102,7 @@ final class Strip: UIView {
             if undo == nil || !s.typed.isEmpty { titles[0] = t("«" + s.typed + "»"); actions[0] = .typed }
             titles[1] = t(items[i].element.text); actions[1] = .item(items[i].offset); marked = 1; items.remove(at: i)
         } else if let g = s.ghost {
-            let m = NSMutableAttributedString(attributedString: t(s.typed)); m.append(t(g, 0.45)); m.append(NSAttributedString(string: "  ⇥", attributes: [.font: UIFont.systemFont(ofSize: 13), .foregroundColor: c.withAlphaComponent(0.45)]))
+            let m = NSMutableAttributedString(attributedString: t(s.typed)); m.append(t(g, 0.45)); m.append(NSAttributedString(string: "  ⇥", attributes: [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: c.withAlphaComponent(0.45)]))
             titles[1] = m; ghost = true
             if let i = items.firstIndex(where: { $0.element.text == s.typed + g }) { actions[1] = .item(items[i].offset); items.remove(at: i) } else { titles[1] = nil; ghost = false }
         }
@@ -143,7 +145,7 @@ final class EffectView: UIView {
     }
     func stop() { token += 1; playing = false; subviews.forEach { $0.removeFromSuperview() } }
 
-    func play(_ word: String, from old: String, _ s: Settings, base: UIColor, fontSize: CGFloat = 17, done: (() -> Void)? = nil) {
+    func play(_ word: String, from old: String, _ s: Settings, base: UIColor, fontSize: CGFloat = Strip.words, done: (() -> Void)? = nil) {
         stop(); guard bounds.width > 20, bounds.height > 5, !word.isEmpty else { done?(); return }
         playing = true; let mine = token, T = max(0.25, s.speed), font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
         let chars = word.map(String.init), sizes = chars.map { ($0 as NSString).size(withAttributes: [.font: font]).width }

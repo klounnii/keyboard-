@@ -102,14 +102,14 @@ final class KeyboardTests: XCTestCase {
         var apple = 0; brain.onSystemKeyboards = { apple += 1 }; e.onApple?(); XCTAssertEqual(apple, 1)
     }
 
-    /// Система рисует над нами стекло не всегда. Где бы его ни было, полоска, меню эмодзи и вся клавиатура стоят на экране одинаково.
+    /// Система рисует над нами стекло не всегда. Есть оно или нет, полоска, меню эмодзи и вся клавиатура стоят на экране одинаково.
     func testNothingSticksToTheTopEdge() throws {
         let w: CGFloat = 390, glass = Brain.glass(width: w, compact: false); brain.compact = false
         func grow() { brain.frame = CGRect(x: 0, y: 0, width: w, height: Brain.height(width: w, compact: false) + brain.roof + brain.extra); brain.setNeedsLayout(); brain.layoutIfNeeded(); brain.strip.setNeedsLayout(); brain.strip.layoutIfNeeded(); brain.panel?.setNeedsLayout(); brain.panel?.layoutIfNeeded() }
         grow(); let h = brain.bounds.height, y = brain.strip.textMidY
         brain.bare = true; grow(); XCTAssertEqual(brain.bounds.height, h + glass); XCTAssertEqual(brain.strip.textMidY, y + glass, accuracy: 0.1); XCTAssertEqual(brain.strip.sideIcons[0].height, brain.strip.bounds.height)
         brain.press(.emoji, repeated: false); grow(); var e = try XCTUnwrap(brain.panel as? EmojiPanel); let tall = brain.bounds.height - e.fieldFrame.minY; XCTAssertEqual(e.fieldFrame.minY, 10, accuracy: 0.1); brain.closePanel()
-        brain.bare = false; grow(); XCTAssertEqual(brain.bounds.height, h); brain.press(.emoji, repeated: false); grow(); e = try XCTUnwrap(brain.panel as? EmojiPanel); XCTAssertEqual(brain.bounds.height - e.fieldFrame.minY, tall, accuracy: 0.1); XCTAssertEqual(e.fieldFrame.minY, glass > 0 ? 0 : 10, accuracy: 0.1)
+        brain.bare = false; grow(); XCTAssertEqual(brain.bounds.height, h); brain.press(.emoji, repeated: false); grow(); e = try XCTUnwrap(brain.panel as? EmojiPanel); XCTAssertEqual(brain.bounds.height - e.fieldFrame.minY, tall, accuracy: 0.1); XCTAssertEqual(e.fieldFrame.minY, 10, accuracy: 0.1, "на настоящем iPhone стекла над меню нет, отступ всегда свой")
     }
     func testGlassIsGuessedByFirstHeight() {
         let own = Brain.height(width: 390, compact: false), glass = Brain.glass(width: 390, compact: false); guard glass > 0 else { return }
