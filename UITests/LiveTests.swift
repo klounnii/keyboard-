@@ -200,16 +200,22 @@ final class LiveTests: XCTestCase {
             press(b); sleep(4); if !ours { choose() }; guard ours else { return XCTFail("«Клава» не открылась на экране проверки") }
             let a = key("й").frame, z = key("Пробел").frame, area = CGRect(x: 6, y: a.minY, width: app.frame.width - 12, height: z.maxY - a.minY)
             shot("clean-\(look == .dark ? "dark" : "light")"); let clean = pixels(area); XCTAssertFalse(clean.isEmpty)
+            // Ровный сдвиг тона допустим, фигуры — нет: вычитаем средний сдвиг и смотрим, что осталось.
+            func foreign(_ how: String) -> Double? {
+                let now = pixels(area); guard now.count == clean.count else { XCTFail("клавиши сместились"); return nil }
+                let d = zip(now, clean).map { Int($0) - Int($1) }, mid = d.sorted()[d.count / 2], bad = d.filter { abs($0 - mid) > 12 }.count
+                let part = Double(bad) / Double(d.count) * 100; print("LIVE следы \(name) \(how): сдвиг \(mid), чужого \((part * 100).rounded() / 100)%, больше всего \(d.map { abs($0 - mid) }.max() ?? 0)"); return part
+            }
             for i in 1...3 {
                 guard let g = find(app, ["Следующая клавиатура", "Next keyboard"], [.button, .key], wait: 3) else { return XCTFail("нет глобуса") }
                 press(g); sleep(2); if i == 1 { shot("apple") }; choose(); sleep(2); guard ours else { return XCTFail("«Клава» не вернулась") }
-                shot("back-\(look == .dark ? "dark" : "light")-\(i)"); let now = pixels(area); guard now.count == clean.count else { return XCTFail("клавиши сместились") }
-                // Ровный сдвиг тона допустим, фигуры — нет: вычитаем средний сдвиг и смотрим, что осталось.
-                let d = zip(now, clean).map { Int($0) - Int($1) }, mid = d.sorted()[d.count / 2], bad = d.filter { abs($0 - mid) > 12 }.count
-                let part = Double(bad) / Double(d.count) * 100; print("LIVE следы \(name) \(i): сдвиг \(mid), чужого \((part * 100).rounded() / 100)%, больше всего \(d.map { abs($0 - mid) }.max() ?? 0)")
-                if bare { continue }   // собрано без подложки: здесь следы и должны быть, это проверка самой проверки
-                XCTAssertLessThan(part, 1, "под «Клавой» просвечивают клавиши Apple")
+                shot("back-\(look == .dark ? "dark" : "light")-\(i)"); guard let part = foreign("\(i)") else { return }
+                if !bare { XCTAssertLessThan(part, 1, "под «Клавой» просвечивают клавиши Apple") }
             }
+            // Симулятор сам клавиши почти не забывает. Кладём их под «Клаву» нарочно: без подложки их обязано быть видно, с ней — нет.
+            guard let put = find(app, ["Подложить"], [.button], wait: 3) else { return XCTFail("нет кнопки «Подложить»") }
+            press(put); sleep(2); print("LIVE подложили \(put.value ?? "?")"); shot("put-\(look == .dark ? "dark" : "light")"); guard let part = foreign("подложено") else { return }
+            if bare { XCTAssertGreaterThan(part, 1, "без подложки чужие клавиши не видны: проверка ничего не проверяет") } else { XCTAssertLessThan(part, 1, "подложенные клавиши видны сквозь «Клаву»") }
             if let n = app.navigationBars.buttons.firstMatch.exists ? app.navigationBars.buttons.firstMatch : nil { press(n); sleep(2) }
         }
         XCUIDevice.shared.appearance = .dark

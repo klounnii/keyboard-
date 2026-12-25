@@ -50,12 +50,29 @@ struct Stat: View {
 /// Для сквозного теста: поле с полоской над клавиатурой, которое само берёт фокус. Только в таком iOS забывает под чужой клавиатурой клавиши родной.
 private struct FieldCheck: UIViewControllerRepresentable {
     final class Screen: UIViewController {
-        let field = UITextField()
+        let field = UITextField(), put = UIButton(type: .system); private weak var left: UIView?
         override func viewDidLoad() {
             super.viewDidLoad(); view.backgroundColor = UIColor(red: 0.2, green: 0.25, blue: 0.75, alpha: 1); field.backgroundColor = .black; field.textColor = .white; field.accessibilityIdentifier = "check"
             field.frame = CGRect(x: 20, y: 160, width: 300, height: 44); view.addSubview(field)
             let bar = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 1)); bar.backgroundColor = .clear; field.inputAccessoryView = bar
+            put.setTitle("Подложить", for: .normal); put.tintColor = .white; put.frame = CGRect(x: 20, y: 220, width: 200, height: 44); put.addAction(UIAction { [weak self] _ in self?.leave() }, for: .touchUpInside); view.addSubview(put)
         }
+        /// Сам сбой в симуляторе случается не всегда, поэтому кладём «забытые» клавиши туда же, где их оставляет iOS: в `_UIKBCompatInputView`, под чужую клавиатуру.
+        private func leave() {
+            var host: UIView?, tree = ""
+            func go(_ v: UIView, _ n: Int) { let c = NSStringFromClass(type(of: v)); tree += "\(n):\(c) \(Int(v.frame.width))x\(Int(v.frame.height)); "; if c.contains("CompatInputView") { host = v }; v.subviews.forEach { go($0, n + 1) } }
+            if let w = field.inputAccessoryView?.window { go(w, 0) }; put.accessibilityValue = (host == nil ? "некуда: " : "есть: ") + tree
+            guard let host else { return }
+            let keys = UIView(frame: host.bounds), dark = traitCollection.userInterfaceStyle == .dark, w = host.bounds.width / 10; keys.isUserInteractionEnabled = false
+            for (r, row) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
+                for (i, c) in row.enumerated() {
+                    let l = UILabel(frame: CGRect(x: (host.bounds.width - w * CGFloat(row.count)) / 2 + w * CGFloat(i) + 3, y: 30 + CGFloat(r) * 54, width: w - 6, height: 43))
+                    l.text = String(c); l.textAlignment = .center; l.font = .systemFont(ofSize: 25); l.textColor = dark ? .white : .black; l.backgroundColor = UIColor.white.withAlphaComponent(dark ? 0.25 : 1); l.layer.cornerRadius = 8; l.clipsToBounds = true; keys.addSubview(l)
+                }
+            }
+            host.insertSubview(keys, at: host.subviews.firstIndex { NSStringFromClass(type(of: $0)).contains("Remote") } ?? 0); left = keys
+        }
+        override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); left?.removeFromSuperview() }
         override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); field.becomeFirstResponder() }
     }
     func makeUIViewController(context: Context) -> Screen { Screen() }
