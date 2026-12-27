@@ -98,6 +98,21 @@ struct KeyCosts {
         if let s = spatial { v = min(s[j * KeyCosts.N + Int(c)], sound[Int(a) * KeyCosts.N + Int(c)]) } else { v = table[Int(a) * KeyCosts.N + Int(c)] }
         return j == 0 ? v + (spatial == nil ? 0.25 : 0) : v
     }
+    /// Цена превратить набранное в слово; nil, если дороже предела. Таблица одним куском: перестановку трёх строк кортежем оптимизатор Swift портил, и слово отличалось само от себя.
+    func distance(_ typed: [UInt8], _ word: [UInt8], most: Float) -> Float? {
+        let n = typed.count, w = n + 1; guard n > 0, !word.isEmpty else { return nil }; var t = [Float](repeating: 0, count: w * (word.count + 1))
+        for j in 1...n { t[j] = t[j - 1] + extra(typed, j - 1) }
+        for i in 1...word.count {
+            let c = word[i - 1], p = i > 1 ? word[i - 2] : 0, om = omission(c, after: p, first: i == 1), q = i * w, r = q - w; t[q] = t[r] + om; var best = t[q]
+            for j in 1...n {
+                var v = min(t[r + j - 1] + sub(typed, j - 1, c), t[r + j] + om, t[q + j - 1] + extra(typed, j - 1))
+                if j > 1, i > 1, c == typed[j - 2], p == typed[j - 1], c != p { v = min(v, t[r - w + j - 2] + transposition) }
+                t[q + j] = v; best = min(best, v)
+            }
+            if best > most { return nil }
+        }
+        let v = t[word.count * w + n]; return v <= most ? v : nil
+    }
     @inline(__always) func omission(_ c: UInt8, after p: UInt8, first: Bool) -> Float { c == p ? 0.5 : first ? KeyCosts.edge : 1 }
     @inline(__always) func extra(_ typed: [UInt8], _ j: Int) -> Float { j > 0 && typed[j] == typed[j - 1] ? 0.4 : j == 0 ? KeyCosts.edge : 1 }
 }

@@ -87,6 +87,47 @@ final class CorrectorTests: XCTestCase {
         c.memory.learn(word: w, after: nil); XCTAssertFalse(c.isKnown(w, .ru)); c.memory.learn(word: w, after: nil); XCTAssertTrue(c.isKnown(w, .ru))   // со второго раза слово своё
         c.memory.accept("Залипуха"); XCTAssertTrue(c.isKnown("залипуха", .ru)); XCTAssertTrue(c.suggest("залип", lang: .ru).items.contains { $0.text == "залипуха" })
     }
+    /// Стёрли слово и набрали похожее: в следующий раз клавиатура поправит сама, а опечатку своим словом не считает.
+    func testLearnsFromRetyping() {
+        func retype(_ a: String, _ b: String) { _ = c.commit("вот " + a); c.memory.learn(word: a, after: "вот"); c.erasing("вот " + a + " "); c.erasing("вот " + a); _ = c.commit("вот " + b); c.memory.learn(word: b, after: "вот") }
+        let w = "кружулькин"; retype("кружльукин", w); retype("кружльукин", w)
+        XCTAssertEqual(c.memory.fix("кружльукин")?.word, w); XCTAssertNil(c.memory.words["кружльукин"]); XCTAssertEqual(c.commit("это кружльукин")?.shown, w)
+        XCTAssertEqual(c.commit("это кружуькин")?.shown, w, "другая опечатка в своём слове")
+        c.memory.reject(["кружльукин"]); XCTAssertNil(c.memory.fix("кружльукин"), "отменил — больше так не правим")
+        // дописал слово или передумал — это не поправка
+        c.memory = Memory(); retype("лол", "лолик"); retype("дом", "машина"); XCTAssertNil(c.memory.fixes)
+        // обычное слово одной поправкой не подменяем и не забываем
+        retype("код", "кот"); XCTAssertNil(c.commit("вот код")); XCTAssertNotNil(c.memory.words["код"])
+        c.picked("примет", insteadOf: "прмвет"); XCTAssertEqual(c.commit("прмвет")?.shown, "примет"); c.memory = Memory(); c.picked("приветик", insteadOf: "привет"); XCTAssertNil(c.memory.fixes)
+    }
+    /// Память полна: свежие слова остаются, уходят старые и редкие.
+    /// Слово отличается от себя на ноль. В быстрой сборке это было не так: оптимизатор портил расчёт.
+    func testDistance() {
+        let k = KeyCosts(Self.ru); func d(_ a: String, _ b: String) -> Float { k.distance(Self.ru.encode(a)!, Self.ru.encode(b)!, most: 99)! }
+        for w in ["да", "код", "гачимучи", "самозанят", "автосообщение"] { XCTAssertEqual(d(w, w), 0, w) }
+        XCTAssertEqual(d("превит", "привет"), 1.5, accuracy: 0.6); XCTAssertEqual(d("рпивет", "привет"), 0.5, accuracy: 0.01); XCTAssertEqual(d("приветт", "привет"), 0.4, accuracy: 0.01); XCTAssertNil(k.distance([1, 2, 3], [7, 8, 9], most: 1))
+        // тем же правилом меряет и словарь: оба счёта должны сойтись
+        for (a, b) in [("прмвет", "привет"), ("рабоать", "работать"), ("сдклать", "сделать"), ("агазин", "магазин")] { let id = Self.ru.find(b)!; XCTAssertEqual(Self.ru.search(Self.ru.encode(a)!, maxCost: 3, costs: k).first { $0.id == id }!.cost, d(a, b), accuracy: 0.001, a) }
+        XCTAssertTrue(Corrector.alike("прмвет", "привет")); XCTAssertTrue(Corrector.alike("рпивет", "привет")); XCTAssertFalse(Corrector.alike("дом", "кот")); XCTAssertFalse(Corrector.alike("да", "магазин"))
+    }
+    /// Слова, которых нет в словаре: набрал пару раз — и промахи в них чинятся.
+    func testOwnWordsAreFixed() {
+        for (w, t) in [("гачимучи", "гачимуяи"), ("желешка", "желешкв"), ("самозанят", "самлзанят"), ("аидочка", "амдочка"), ("автосообщение", "автосообщегие")] {
+            c.memory = Memory(); for _ in 0..<2 { c.memory.learn(word: w, after: nil) }
+            XCTAssertEqual(c.commit(t)?.shown, w); XCTAssertEqual(c.commit(t, taps: t.map { Keys.centers[.ru]![$0]! })?.shown, w); XCTAssertNil(c.commit(w))
+        }
+    }
+    func testMemoryKeepsFreshWords() {
+        var m = Memory(); for i in 0..<4000 { m.words["старое\(i)"] = i % 3 + 1 }; m.words["любимое"] = 50
+        for i in 0..<200 { m.learn(word: "новое\(i)", after: "и") }
+        XCTAssertLessThanOrEqual(m.words.count, 4000); XCTAssertEqual(m.words["любимое"], 50); for i in 0..<200 { XCTAssertNotNil(m.words["новое\(i)"]); XCTAssertNotNil(m.pairs["и новое\(i)"]) }
+        let old = try! JSONDecoder().decode(Memory.self, from: Data(#"{"words":{"да":2},"pairs":{},"rejected":{}}"#.utf8)); XCTAssertEqual(old.words["да"], 2); XCTAssertNil(old.fixes)
+    }
+    /// Полная память не замедляет набор.
+    func testFullMemoryIsFast() {
+        for i in 0..<4000 { c.memory.words["слвечко" + String(i).map { String("абвгдежзик"[String.Index(utf16Offset: Int(String($0))!, in: "абвгдежзик")]) }.joined()] = 3 }
+        _ = c.commit("прмвет"); let t = Date(); for _ in 0..<20 { _ = c.commit("ну слвчкоаб") }; let ms = Date().timeIntervalSince(t) * 50; print("полная память: \(ms) мс"); XCTAssertLessThan(ms, 60)
+    }
     func testChatCommas() {
         for t in ["привет, как дела", "слушай, а ты где", "я думаю, что он не прав", "не знаю, что делать", "если хочешь, приходи", "когда освободишься, позвони мне", "кстати, я купил новый телефон", "мам, я скоро буду",
                   "короче, я сегодня не приду", "не переживай, все получится", "спасибо, что помог", "может быть, завтра увидимся", "я спросил, где он", "вообще не понимаю, зачем это нужно", "это лучший фильм, который я видел"] { check(t.replacingOccurrences(of: ",", with: ""), t) }

@@ -103,6 +103,12 @@ public final class Corrector {
         if low.contains("-") { let p = low.split(separator: "-"); return p.count > 1 && p.allSatisfy { isKnown(String($0), l) } }
         return false
     }
+    private func common(_ low: String) -> Bool { Corrector.script(low).map { lexicon($0).find(low) != nil } ?? false }
+    /// Слово, которое одной прошлой поправкой не заменить: обычное в языке (решает смысл фразы), редкое или другое окончание («делайлу» → «делайла»), пока поправляли мало.
+    private func settled(_ low: String, _ f: (word: String, times: Int)) -> Bool {
+        guard let l = Corrector.script(low), let c = lexicon(l).encode(low) else { return false }
+        return lexicon(l).find(c) != nil || f.times < 2 && isKnown(low, l) || f.times < 3 && zip(low, f.word).prefix { $0 == $1 }.count >= max(low.count, f.word.count) - 2
+    }
     func seams(_ lex: Lexicon) -> Seams { if let s = joints[lex.lang] { return s }; let s = Seams(lex); joints[lex.lang] = s; return s }
     private var joints: [Lang: Seams] = [:]
     private func pretty(_ i: Int, _ lex: Lexicon) -> String { lex.word(i, yo: true) }
@@ -121,7 +127,7 @@ public final class Corrector {
         if !denied.isEmpty { memory.reject([denied]); denied = ""; doubt = nil } else if let d = doubt, !before.contains(d.head) { doubt = nil }
         glue = e.map { $0.fixes.contains(.join) && $0.shown.hasSuffix("-то") } == true ? e!.shown : ""
         trail = settings.paused ? nil : found.map { Trail(text: e.map { String(before.dropLast($0.delete)) + $0.insert } ?? before, shown: $0.shown, typed: $0.typed, near: $0.near, lang: $0.lang, items: $0.items) }
-        if !settings.eco, let taps { aim(before, e, taps) }
+        if !settings.eco { if let taps { aim(before, e, taps) }; note(e.map { String(before.dropLast($0.delete)) + $0.insert } ?? before, typed: e?.original ?? String(before.reversed().prefix(while: Corrector.isWordChar).reversed())) }
         return e
     }
     /// Варианты только что законченного слова. Когда станет известно следующее, выбор можно пересмотреть.
@@ -131,9 +137,44 @@ public final class Corrector {
     private var placed = "", placing = "", placedNext = "", placingNext = ""
     /// Запятую от клавиатуры стёрли. Если то же слово набрали снова уже без неё, больше её между этими словами не ставим.
     private var doubt: (head: String, next: String)?, denied = ""
+    // MARK: учимся на поправках
+    /// Последние законченные слова: где стояло, что набрали и что получилось. stale — после этого человек начал его стирать.
+    private struct Past { var head: String, typed: String, result: String, stale = false }
+    private var past: [Past] = []
+    private static func place(_ head: Substring) -> String { String(head.suffix(48)).lowercased().replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces) }
+    /// Слово закончено, `text` — всё до курсора вместе с ним. typed — как его набрали пальцы. Если на этом месте только что стояло
+    /// другое похожее слово и человек его стёр, это поправка: запоминаем её, а не опечатку.
+    private func note(_ text: String, typed: String) {
+        let word = String(text.reversed().prefix(while: Corrector.isWordChar).reversed()).lowercased(); guard word.count > 1 else { return }
+        let head = Corrector.place(text.dropLast(word.count))
+        if let i = past.lastIndex(where: { $0.stale && $0.head == head }) {
+            let was = past[i].typed; past.removeSubrange(i...)
+            if Corrector.alike(was, word), !word.hasPrefix(was), !was.hasPrefix(word) { memory.correct(was, to: word, real: common(was)) }   // «лол» → «лолик» — дописали, а не поправили
+        }
+        past.append(Past(head: head, typed: typed.lowercased(), result: word)); if past.count > 6 { past.removeFirst() }
+    }
+    /// Вместо набранного человек выбрал в полоске другое слово: если это не продолжение, а исправление, запоминаем.
+    public func picked(_ word: String, insteadOf typed: String) {
+        let a = typed.lowercased(), b = word.lowercased(); guard !settings.eco, !b.hasPrefix(a), !b.contains(" "), Corrector.alike(a, b) else { return }
+        memory.correct(a, to: b, real: common(a))
+    }
+    /// Похожи ли слова настолько, что одно — опечатка в другом, а не другая мысль.
+    static func alike(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b), n = max(x.count, y.count); guard min(x.count, y.count) > 1, abs(x.count - y.count) < 3 else { return false }
+        let w = y.count + 1; var t = [Int](repeating: 0, count: w * (x.count + 1)); for j in 0...y.count { t[j] = j }
+        for i in 1...x.count {
+            let q = i * w, r = q - w; t[q] = i
+            for j in 1...y.count {
+                t[q + j] = min(t[r + j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1), t[r + j] + 1, t[q + j - 1] + 1)
+                if i > 1, j > 1, x[i - 1] == y[j - 2], x[i - 2] == y[j - 1] { t[q + j] = min(t[q + j], t[r - w + j - 2] + 1) }
+            }
+        }
+        return t[x.count * w + y.count] <= (n < 5 ? 1 : n < 9 ? 2 : 3)
+    }
     /// Стёрли и слово перед запятой — значит, переписывают заново, и запятая ни при чём.
     public func erasing(_ before: String) {
         let low = before.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let i = past.lastIndex(where: { p in [p.result, p.typed].contains { low.hasSuffix($0) && Corrector.place(low.dropLast($0.count)) == p.head } }) { past[i].stale = true }
         for c in changed where low.hasSuffix(c.shown) && !(low.dropLast(c.shown.count).last?.isLetter ?? false) { again[c.typed] = 4 }
         if let d = doubt, before.hasSuffix(d.head) { doubt = nil }
         if !placed.isEmpty, before.hasSuffix(placed) { doubt = (String(placed.dropLast()), placedNext); placed = "" }
@@ -176,6 +217,8 @@ public final class Corrector {
             core = caseOf(core) == .cap ? Corrector.capitalized(full) : full; fixes.append(.shortcut); keys.append(low0)
         } else if !untouchable, let w = mine[low0] {
             if w != core, caseOf(core) == .lower { core = w; fixes.append(.myWord); keys.append(low0) }
+        } else if !untouchable, let f = memory.fix(low0), !settled(low0, f) {   // так человек уже поправлял сам
+            core = apply(caseOf(core), f.word); fixes.append(.typo); keys.append(low0)
         } else if !untouchable {
             if settings.layout, !Rules.chat.contains(low0), let (w, l) = fixLayout(core, ctx, taps) {
                 core = w; switchTo = l; fixes.append(.layout); keys.append(low0)
@@ -296,7 +339,7 @@ public final class Corrector {
     var tuning: Tuning {
         switch settings.level {
         case .careful: return Tuning(floor: 1, margin: 0.4, splitFloor: 3.6, swap: 2.2, rethink: 0.8)
-        case .balance: return Tuning(floor: -0.2, margin: 0.1, splitFloor: 2.6, swap: 1.3, rethink: 0.3)
+        case .balance: return Tuning(floor: -0.2, margin: 0.1, splitFloor: 2.6, swap: 1.3, rethink: 0.1)
         case .bold: return Tuning(floor: -1, margin: 0, splitFloor: 2.2, swap: 0.9, rethink: 0.1)
         }
     }
@@ -304,12 +347,37 @@ public final class Corrector {
 
     private typealias Candidate = (id: Int, score: Double, cost: Float)
     private func candidates(_ code: [UInt8], _ lex: Lexicon, _ near: Near, taps: [Tap]?) -> [Candidate] {
-        let costs = KeyCosts(lex, taps: taps, typed: code.count), lam = tuning.lambda
+        let costs = KeyCosts(lex, taps: taps, typed: code.count), lam = tuning.lambda, chosen = memory.fixes.flatMap { f in f.isEmpty ? nil : f[String(code.map(lex.letter))].map { d in Dictionary(d.map { ($0.key.replacingOccurrences(of: "ё", with: "е"), $0.value) }, uniquingKeysWith: +) } }
+        let trust = chosen == nil ? 0 : lex.find(code) == nil ? 0.75 : 0.3   // одно настоящее слово на другое меняем осторожно
         let before = near.b.flatMap { $0 < lex.count && !memory.pairs.isEmpty ? lex.word($0) + " " : nil }
         return lex.search(code, maxCost: maxCost(code.count, taps?.count == code.count), costs: costs).map { m -> Candidate in
-            let w = memory.words.isEmpty ? "" : lex.word(m.id), user = Double(memory.words[w] ?? 0), pair = before.map { Double(memory.pairs[$0 + w] ?? 0) } ?? 0
-            return (m.id, lex.score(m.id, near) + min(0.8, user * 0.1) + min(0.8, pair * 0.2) - Double(m.cost) * lam, m.cost)
+            let w = memory.words.isEmpty && chosen == nil ? "" : lex.word(m.id), user = Double(memory.words[w] ?? 0), pair = before.map { Double(memory.pairs[$0 + w] ?? 0) } ?? 0
+            return (m.id, lex.score(m.id, near) + Corrector.habit(user, pair) + (chosen?[w].map { min(2, Double($0)) * trust } ?? 0) - Double(m.cost) * lam, m.cost)
         }.sorted { $0.1 > $1.1 }
+    }
+    /// Свои слова и сочетания важнее чужих: чем чаще человек их пишет, тем охотнее к ним исправляем.
+    static func habit(_ word: Double, _ pair: Double) -> Double { min(1.6, 0.75 * log10(1 + word)) + min(1.2, 0.8 * log10(1 + pair)) }
+    /// Слова, которых нет в словаре, но которые человек пишет сам: имена, ники, сленг. Список собираем заново, только когда память изменилась.
+    private var aliens: (key: String, words: [Lang: [(word: String, code: [UInt8])]]) = ("", [:]), codes: [String: [UInt8]] = [:]
+    private func strange(_ lex: Lexicon) -> [(word: String, code: [UInt8])] {
+        let key = "\(memory.words.count) \(mine.count) \(memory.recent?.last ?? "")"; if aliens.key == key { return aliens.words[lex.lang] ?? [] }
+        if codes.count > 9000 { codes = [:] }; var r: [Lang: [(word: String, code: [UInt8])]] = [:]
+        for w in Set(memory.words.keys).union(mine.keys) {
+            guard let l = Corrector.script(w) else { continue }
+            let c = codes[w] ?? { let x = w.count > 2 ? lexicon(l).encode(w) ?? [] : []; return x.isEmpty || lexicon(l).find(x) != nil ? [] : x }(); codes[w] = c
+            if !c.isEmpty { r[l, default: []].append((w, c)) }
+        }
+        aliens = (key, r); return r[lex.lang] ?? []
+    }
+    /// Промах в своём слове.
+    private func own(_ low: String, _ code: [UInt8], _ lex: Lexicon, _ prev: String?, taps: [Tap]?) -> (word: String, score: Double)? {
+        guard code.count > 2 else { return nil }; let costs = KeyCosts(lex, taps: taps, typed: code.count), most = maxCost(code.count, taps?.count == code.count); var best: (String, Double)?
+        for (w, c) in strange(lex) where abs(c.count - code.count) < 3 && c != code {
+            let n = mine[w] != nil ? 20 : memory.words[w] ?? 0; guard n > 1, let cost = costs.distance(code, c, most: most) else { continue }
+            let s = 2.3 + Corrector.habit(Double(n), Double(prev.flatMap { memory.pairs[$0 + " " + w] } ?? 0)) - Double(cost) * tuning.lambda
+            if s > best?.1 ?? -9 { best = (w, s) }
+        }
+        return best.map { (mine[$0.0] ?? $0.0, $0.1) }
     }
     /// Номера двух слов перед курсором. Через точку и начало текста смотрим как на начало фразы.
     static func near(_ head: String, _ ctx: [(word: String, after: String)], _ lex: Lexicon) -> Near {
@@ -379,12 +447,13 @@ public final class Corrector {
             let cs = candidates(code, lex, near, taps: taps)
             /// Ругательство вместо опечатки ставим, только если промах мал, а приличного похожего слова нет: «бялть».
             func meant(_ b: Candidate) -> Bool { !lex.flags(b.id).contains(.rude) || (memory.words[lex.word(b.id)] ?? 0) > 1 || code.count > 3 && b.cost <= 1.05 && b.score > (cs.first { !lex.flags($0.id).contains(.rude) }?.score ?? -9) + 1 }
-            if let b = cs.first, b.score >= t.floor, meant(b) {
+            if let b = cs.first, b.score >= t.floor - (code.count > 7 ? 1.4 : 0), meant(b) {   // длинное слово случайно ни на что не похоже
                 let second = cs.dropFirst().first?.score ?? -9
                 if b.score - second >= t.margin || b.cost < 0.6 { typo = (pretty(b.id, lex), b.score) }
             }
             if let b = cs.first, !lex.flags(b.id).contains(.rude) { keep(low, typo?.0 ?? low, near, lex, cs, own: typo == nil ? (nil, max(t.floor, b.score) + 0.3) : nil) }
         }
+        if settings.typos, let o = own(low, code, lex, near.b.flatMap { $0 < lex.count ? lex.word($0) : nil }, taps: taps), o.score >= t.floor + (code.count > 7 ? -0.6 : 0.6), o.score > (typo?.1 ?? -9) + 0.3 { typo = o; found = nil }
         if let u = unglued(typo?.1) { return u }
         if settings.split, let (s, v) = splitWord(code, lex, near), v > (typo?.1 ?? -9) { found = nil; return (s, .split) }
         return typo.map { ($0.0, .typo) }
@@ -641,7 +710,15 @@ public final class Corrector {
         }
         guard typed.count <= 28 else { return out }
         // что произойдёт по пробелу
-        if let e = evaluate(before, taps: taps, keepLower: keepLower), !e.fixes.allSatisfy({ [.commas, .doubles, .previous].contains($0) }), e.shown != typed { out.items.append(.init(text: e.shown, fix: true)) }
+        if let e = evaluate(before, taps: taps, keepLower: keepLower), !e.fixes.allSatisfy({ [.commas, .doubles, .previous].contains($0) }), e.shown != typed {
+            out.items.append(.init(text: e.shown, fix: true))
+            // опечатка: рядом с исправлением показываем, что ещё это могло быть
+            if e.fixes.contains(.typo), let f = found, let best = f.items.map(\.score).max() {
+                for x in f.items.sorted(by: { $0.score > $1.score }) where x.id != nil && x.score > best - 2.2 && out.items.count < limit {
+                    let t = show(x.word, x.id); if t.lowercased() != typed.lowercased(), !out.items.contains(where: { $0.text.lowercased() == t.lowercased() }) { out.items.append(.init(text: t, fix: false)) }
+                }
+            }
+        }
         guard let code = lex.encode(typed) else { return out }
         let r = lex.prefixRange(code)
         var pool: [Int: Double] = [:], mass = 0.0

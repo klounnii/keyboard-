@@ -225,6 +225,26 @@ final class KeyboardTests: XCTestCase {
             for c in brain.keys.caps { guard case .char(let s) = c.kind, s != "ь" else { continue }; let a = KeyboardView.alternates(s, false); guard a.count > 1 else { continue }
                 brain.keys.popup.show(a, over: c.frame, in: brain.keys.bounds, style: brain.keys.style); XCTAssertEqual(brain.keys.popup.value, s) } }
     }
+    /// Верные буквы остаются, меняются только исправленные.
+    func testEffectMatchesLetters() {
+        func m(_ a: String, _ b: String) -> [Int?] { EffectView.match(Array(a), Array(b)) }
+        XCTAssertEqual(m("прмвет", "привет"), [0, 1, nil, 3, 4, 5]); XCTAssertEqual(m("какдела", "как дела"), [0, 1, 2, nil, 3, 4, 5, 6]); XCTAssertEqual(m("", "да"), [nil, nil]); XCTAssertEqual(m("да", "да"), [0, 1])
+    }
+    /// Печатает дальше — эффект сразу уступает место подсказкам.
+    func testEffectYieldsToTyping() {
+        let v = EffectView(frame: CGRect(x: 0, y: 0, width: 110, height: 28)); var ended = 0
+        v.play("привет", from: "прмвет", Settings(), base: .black) { ended += 1 }; XCTAssertTrue(v.playing); XCTAssertEqual(v.word, "привет"); v.finish(); XCTAssertFalse(v.playing); v.finish(); XCTAssertEqual(ended, 1)
+        type("прмвет"); brain.flush(); type(" "); brain.flush(); type("ка"); brain.flush(); XCTAssertTrue(brain.strip.showsMiddle)
+    }
+    /// Три слова одного размера, и ни одно не упирается в черту.
+    func testStripUsesOneSize() {
+        XCTAssertEqual(Strip.size([40, 60, 30], room: 86), 20); XCTAssertEqual(Strip.size([40, 90, 30], room: 86), 19); XCTAssertEqual(Strip.size([40, 300, 30], room: 86), Strip.small); XCTAssertEqual(Strip.size([], room: 0), 20)
+    }
+    /// Выбрал в полоске другое слово вместо опечатки — в следующий раз оно встанет само.
+    func testPickedWordIsLearned() {
+        brain.corrector?.picked("примет", insteadOf: "прмвет"); type("прмвет "); XCTAssertEqual(field.before, "примет ")
+        brain.flush(); brain.strip.onTap?(.undo); XCTAssertEqual(field.before, "прмвет "); XCTAssertNil(brain.memory.fix("прмвет"))
+    }
     func testAnimationWithoutSpace() { let v = EffectView(frame: .zero); var done = false; for e in Settings.Effect.allCases { var s = Settings(); s.effect = e; done = false; v.play("слово", from: "слво", s, base: .black) { done = true }; XCTAssertTrue(done) } }
 
     // MARK: переводчик

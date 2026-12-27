@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: (which xcodegen || brew install --quiet xcodegen) && xcodegen generate
+      - name: Ядро в быстрой сборке   # на телефон ставится она, а оптимизатор однажды испортил расчёт
+        run: cd Core && swift test -c release -Xswiftc -enable-testing 2>&1 | grep -E "error:|Executed|полная" ; exit ${PIPESTATUS[0]}
       - name: Тесты и снимки
         env: { TEST_RUNNER_SHOTS: "${{ github.workspace }}/shots" }
         run: |

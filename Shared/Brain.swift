@@ -331,7 +331,7 @@ final class Brain: UIView, KeyboardViewDelegate {
             guard suggestions.items.indices.contains(i) else { return }; let s = suggestions.items[i]
             if s.fix { closeWord(sep: " "); t.insert(" ") } else {
                 let old = suggestions.typed; for _ in old { t.deleteBackward() }
-                t.insert(s.text); taps = []; last = nil
+                t.insert(s.text); taps = []; last = nil; if smart { corrector?.picked(s.text, insteadOf: old) }
                 stats.add { $0.hints += 1; $0.saved += max(0, s.text.count - old.count) }; dirty += 1
                 if smart, let c = corrector, let e = c.commit(t.before) { for _ in 0..<e.delete { t.deleteBackward() }; t.insert(e.insert) } else { learn(t.before) }
                 t.insert(" ")

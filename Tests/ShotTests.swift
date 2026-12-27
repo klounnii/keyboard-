@@ -40,6 +40,24 @@ final class ShotTests: XCTestCase {
         brain.systemDark = true; host.backgroundColor = UIColor(white: 0.12, alpha: 1); brain.press(.emoji, repeated: false); let e = try XCTUnwrap(brain.panel as? EmojiPanel); e.onSearch?(); for c in "серд" { brain.key(String(c), tap: nil) }
         host.frame.size.height += brain.extra; brain.frame = host.bounds; host.layoutIfNeeded(); brain.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-emoji-search")
     }
+    /// Эффект исправления по кадрам: строка за строкой одна и та же полоска через 20, 90, 180… мс после пробела.
+    func testEffectShots() throws {
+        let w = try window(), host = UIView(frame: CGRect(x: 0, y: 200, width: w.bounds.width, height: Brain.height(width: w.bounds.width, compact: false))); w.addSubview(host); defer { host.removeFromSuperview() }
+        brain.frame = host.bounds; host.addSubview(brain); let times = [0.02, 0.09, 0.18, 0.3, 0.5, 0.75, 0.92, 1.3]
+        for (dark, effect, seen) in [(true, Settings.Effect.glow, true), (false, .glow, true), (true, .glow, false), (true, .glint, true), (true, .ghost, true), (true, .wave, true), (true, .sparks, true)] {
+            host.backgroundColor = dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.835, blue: 0.86, alpha: 1); brain.systemDark = dark; brain.settings.effect = effect
+            field.before = "ну как"; brain.contextChanged(external: true); field.before = "ну прмвет"; brain.refresh(); if seen { brain.flush() }; host.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            if !seen { field.before = "ну сдклать"; brain.refresh() }   // подсказку показать не успели: буквы переезжают
+            var frames: [UIImage] = []; let box = CGRect(x: 0, y: 0, width: host.bounds.width, height: 44), start = Date(); brain.press(.space, repeated: false)
+            for t in times {
+                RunLoop.main.run(until: start.addingTimeInterval(t))
+                frames.append(UIGraphicsImageRenderer(bounds: box, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }()).image { _ in host.drawHierarchy(in: host.bounds, afterScreenUpdates: false) })
+            }
+            let sheet = UIImageView(image: UIGraphicsImageRenderer(size: CGSize(width: box.width, height: 46 * CGFloat(frames.count))).image { _ in for (i, f) in frames.enumerated() { f.draw(at: CGPoint(x: 0, y: 46 * CGFloat(i))) } })
+            sheet.frame.size = sheet.image!.size; w.addSubview(sheet); save(sheet, "effect-\(effect)-\(dark ? "dark" : "light")\(seen ? "" : "-move")"); sheet.removeFromSuperview()
+            XCTAssertFalse(brain.strip.showsMiddle == false, "после эффекта подсказки на месте")
+        }
+    }
     func testAppShots() throws {
         let w = try window(), old = w.rootViewController; defer { w.rootViewController = old }
         for i in 0..<5 {

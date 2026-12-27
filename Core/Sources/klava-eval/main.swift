@@ -1,4 +1,4 @@
-// Замер качества: klava-eval <Resources> <файл с фразами> [careful|balance|bold] [touch|shift|clean|next|hyphen] [подробно]
+// Замер качества: klava-eval <Resources> <файл с фразами> [careful|balance|bold] [touch|shift|clean|next|hyphen|learn] [подробно]
 // shift: то же, что touch, но палец ещё и постоянно смещён вправо-вниз; видно, как клавиатура к этому привыкает.
 // touch: пальцы промахиваются (нормальный разброс вокруг клавиши) и иногда пропускают, удваивают или переставляют буквы. clean: без ошибок, видно порчу верного текста.
 // Запятые и заглавные из фраз убираются: клавиатура должна вернуть их сама.
@@ -53,6 +53,27 @@ if a.count > 4, a[4] == "next" {   // подсказки: угадано ли с
             if w.count > 2 { let s = c.suggest(h + w.prefix(2), lang: .ru); m += 1; if hit(s) { two += 1 }; if let x = s.ghost { g1 += 1; if norm(w.prefix(2) + x) == w { g2 += 1 } } else { shy += 1 } }
             h += tok + " " } }
     print(String(format: "подсказки: до первой буквы %.1f%%, после двух букв %.1f%%; серый хвост показан в %.1f%%, верен %.1f%%", 100 * Double(zero) / Double(n), 100 * Double(two) / Double(m), 100 * Double(g1) / Double(m), 100 * Double(g2) / Double(max(1, g1)))); exit(0)
+}
+if a.count > 4, a[4] == "learn" {   // человек четыре раза пишет одно и то же и сам поправляет ошибки: чему клавиатура научилась
+    var n = [0, 0, 0, 0], bad = n, rare = n, rareBad = n, typo = n, left = n, spoiled = n, notes: [String] = []
+    let lines = try! String(contentsOfFile: a[2], encoding: .utf8).split(separator: "\n").map { words(String($0)).map(\.w) }
+    for pass in 0..<4 { for (row, line) in lines.enumerated() { var t = ""
+        for (col, core) in line.enumerated() { let head = t; let unknown = c.ru.find(core) == nil; n[pass] += 1; if unknown { rare[pass] += 1 }
+            for turn in 0..<3 {   // промахи не зависят от того, что было раньше: две версии сравниваем на одних и тех же
+                var z = UInt64(pass) &* 1_000_003 &+ UInt64(row) &* 10_007 &+ UInt64(col) &* 31 &+ UInt64(turn) &+ 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; g.s = (z ^ (z >> 31)) | 1
+                let (w, taps) = turn < 2 ? finger(core, head) : (core, core.map { Keys.centers[.ru]![$0] ?? Tap(x: 9, y: 0) }); t = head + w
+                let before = t, e = c.commit(t, taps: taps); if let e { t = String(t.dropLast(e.delete)) + e.insert }
+                if e == nil || !e!.fixes.contains(where: Corrector.rewrites.contains) { let x = norm(t).split { !($0.isLetter || $0 == "-") }.suffix(2).map(String.init); if let l = x.last, l.count > 1 { c.memory.learn(word: l, after: x.count > 1 ? x[0] : nil) } }
+                let ok = (" " + norm(t).replacingOccurrences(of: ",", with: "")).hasSuffix(" " + core)
+                if turn == 0 { if w != core { typo[pass] += 1 }; if !ok { bad[pass] += 1; if unknown { rareBad[pass] += 1 }; if w != core { left[pass] += 1 } else { spoiled[pass] += 1 }; if pass == 3 { notes.append("\(core):\(w)→\(norm(t).split(separator: " ").last ?? "")") } } }
+                if ok || turn == 2 { break }
+                c.erasing(t + " ")
+                if let e, e.fixes.contains(where: Corrector.rewrites.contains) { t = before; c.memory.reject(e.keys); c.memory.accept(e.original) }
+                while t.count > head.count { c.erasing(t); t.removeLast() }; t = head
+            }
+            t += " " } } }
+    for p in 0..<4 { print(String(format: "%d-й раз: ошибок с первой попытки %.2f%%, в словах не из словаря %.1f%% (%d); опечаток исправлено %.1f%%, верных испорчено %.2f%%", p + 1, 100 * Double(bad[p]) / Double(n[p]), 100 * Double(rareBad[p]) / Double(max(1, rare[p])), rare[p], 100 - 100 * Double(left[p]) / Double(max(1, typo[p])), 100 * Double(spoiled[p]) / Double(n[p] - typo[p]))) }
+    if a.count > 5 { print(notes.prefix(120).joined(separator: " | ")) }; exit(0)
 }
 var pauses: [String: [String: Int]] = [:]   // слово → запятая перед ним: нужна, поставлена
 var total = 0, typos = 0, left = 0, spoiled = 0, mended = 0, cWant = 0, cGot = 0, cRight = 0, worst = 0.0, spent = 0.0, calls = 0, notes: [String] = [], splitN = 0, splitOK = 0
