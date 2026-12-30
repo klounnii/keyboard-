@@ -19,6 +19,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Klava-ipa, path: build/Klava.ipa, if-no-files-found: ignore }
+      # Обновили основную ветку — файл сразу уходит владельцу. При ручном запуске его отправляет ipa.yml, второй раз не нужно.
+      - name: Отправить владельцу в Telegram
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        continue-on-error: true
+        env: { TG_BOT_TOKEN: "${{ secrets.TG_BOT_TOKEN }}", TG_CHAT_ID: "${{ secrets.TG_CHAT_ID }}" }
+        run: |
+          bash tools/send_ipa.sh build/Klava.ipa "$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1)"
   # Машин macOS часто не хватает: файл для установки собираем первым, проверки ждут его.
   tests:
     needs: ipa
