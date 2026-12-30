@@ -14,4 +14,4 @@
 
 Данные: wordfreq (CC BY-SA 4.0), OpenCorpora через pymorphy3 (CC BY-SA 3.0), ParaCrawl en-ru (CC0), Koziev/NLP_Datasets — диалоги (CC0), SCOWL, emojibase (MIT).
 
-Новая версия сама приходит владельцу в Telegram: секреты репозитория `TG_BOT_TOKEN` и `TG_CHAT_ID`, отправляет `tools/send_ipa.sh`.
+Готовый IPA сборка выкладывает в релизы (`tools/publish_ipa.sh`), оттуда бот на сервере сам забирает новый файл и отправляет владельцу в Telegram. Секреты не нужны.
