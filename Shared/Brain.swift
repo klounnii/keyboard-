@@ -36,6 +36,7 @@ final class Brain: UIView, KeyboardViewDelegate {
 
     private var taps: [Tap] = [], last: (edit: Edit, sep: String)?, autoSpace = false, lastSpace: TimeInterval = 0
     private var keepLower = false   // Shift сняли вручную в начале фразы
+    private let hints = Store.hints(), mood = Store.mood()
     private var suggestions = Suggestions(), dirty = 0, work: DispatchWorkItem?
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     /// Полоска подсказок от строки слов до клавиш, слова на линии Apple.
@@ -315,11 +316,20 @@ final class Brain: UIView, KeyboardViewDelegate {
         foresee(t.before)
         if strip.translating { scheduleTranslation(); return }
         suggestions = raw || corrector == nil || isPasted(t.before) ? Suggestions() : corrector!.suggest(t.before, lang: keys.lang, taps: taps.contains { $0.x > 1 } ? nil : taps, keepLower: keepLower)
+        if settings.emojiHints, !raw, !isPasted(t.before) { feel(t.before) }
         if keys.shift == .on, suggestions.typed.isEmpty { for i in suggestions.items.indices { suggestions.items[i].text = Corrector.capitalized(suggestions.items[i].text) } }
         var undoWord: String?
         if let l = last, t.before.hasSuffix(l.edit.insert + l.sep), l.edit.original != l.edit.shown { undoWord = l.edit.original }
         strip.note = clipDenied ? "iOS не дала: зажми поле и выбери «Вставить»" : nil
         strip.show(suggestions, undo: undoWord)
+    }
+    /// Эмодзи справа: к самому слову, а если у него своего нет — по смыслу всей фразы.
+    private func feel(_ before: String) {
+        let typed = suggestions.typed, fix = suggestions.items.first { $0.fix }?.text
+        if let h = hints?.suggest(before, fixed: fix) { suggestions.emoji = EmojiBook.favorite(h.emoji); suggestions.drop = h.drop; return }
+        // Посреди слова не гадаем: ждём пробела или целого слова. После эмодзи второй раз не предлагаем.
+        guard let l = before.last(where: { $0 != " " }), l.isLetter || "!?.…)".contains(l), typed.isEmpty || fix != nil || (typed.count > 2 && corrector?.isKnown(typed, keys.lang) == true) else { return }
+        let g = mood?.guess(fix.map { String(before.dropLast(typed.count)) + $0 } ?? before) ?? []; suggestions.emoji = EmojiBook.favorite(g.map(\.emoji)); suggestions.drop = 0
     }
     private func tapped(_ a: Strip.Tap) {
         flush(); guard let t = input else { return }
@@ -337,6 +347,11 @@ final class Brain: UIView, KeyboardViewDelegate {
                 t.insert(" ")
             }
             autoSpace = true; updateShift(); refresh()
+        case .emoji:   // посреди слова эмодзи встаёт вместо него, после пробела — следом, как у Apple
+            guard let e = suggestions.emoji else { return }
+            let drop = suggestions.drop; if drop == 0, !suggestions.typed.isEmpty { closeWord(sep: " ") } else { resting?.cancel() }   // слово остаётся, значит сначала исправляем его
+            for _ in 0..<drop { t.deleteBackward() }
+            t.insert((drop > 0 || t.before.last?.isWhitespace != false ? "" : " ") + e + " "); EmojiBook.used(e); taps = []; last = nil; early = false; autoSpace = true; updateShift(); refresh()
         case .clip: pasteClip()
         case .translate: closeWord(); openTranslator()
         case .closeTranslate: closeTranslator()

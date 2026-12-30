@@ -3,7 +3,7 @@ import KlavaCore
 
 /// Полоска над клавишами: подсказки, отмена, анимация исправления и переводчик.
 final class Strip: UIView {
-    enum Tap { case typed, item(Int), undo, translate, closeTranslate, applyTranslation, pasteTranslate, clip, language(String) }
+    enum Tap { case typed, item(Int), emoji, undo, translate, closeTranslate, applyTranslation, pasteTranslate, clip, language(String) }
     var onTap: ((Tap) -> Void)?
     var style = KeyStyle(dark: false) { didSet { recolor() } }
     var showsTranslate = true { didSet { translate.isHidden = !showsTranslate || translating; setNeedsLayout() } }
@@ -82,6 +82,8 @@ final class Strip: UIView {
     private static let side: CGFloat = 42
     /// Размер слов в подсказках. У Apple 17, но мелковато.
     static let words: CGFloat = 20
+    /// Размер эмодзи: на вид он ростом с заглавные буквы рядом.
+    static let face: CGFloat = 24
     /// Просвет между словом и чертой; самый мелкий общий размер; насколько ещё может ужаться одно длинное слово.
     static let gap: CGFloat = 8, small: CGFloat = 17, least: CGFloat = 0.7
     private var slotWidth: CGFloat = 0, latest: (Suggestions, String?)?, middle = ""
@@ -97,7 +99,7 @@ final class Strip: UIView {
     }
     /// Пустое место над содержимым. Касания там тоже наши.
     var roof: CGFloat = 0 { didSet { if roof != oldValue { setNeedsLayout() } } }
-    var sideIcons: [CGRect] { [translate.frame, insert.frame] }; var slotFrames: [CGRect] { slots.map(\.frame) }; var textMidY: CGFloat { back.frame.midY }; var showsMiddle: Bool { !slots[1].isHidden }
+    var sideIcons: [CGRect] { [translate.frame, insert.frame] }; var slotFrames: [CGRect] { slots.map(\.frame) }; var textMidY: CGFloat { back.frame.midY }; var showsMiddle: Bool { !slots[1].isHidden }; var emoji: String? { latest?.0.emoji }
     private func paintPaste() { insert.tintColor = style.text.withAlphaComponent(clip == .fresh ? 1 : clip == .old ? 0.75 : 0.3) }
     private func showPaste(from old: Clip.State?) {
         insert.isHidden = clip == nil || translating; insert.accessibilityValue = clip == .empty ? "пусто" : "есть текст"; paintPaste(); if (old == nil) != (clip == nil) { setNeedsLayout() }
@@ -117,10 +119,11 @@ final class Strip: UIView {
         } else if let g = s.ghost, let i = items.firstIndex(where: { $0.element.text == s.typed + g }) {
             texts[1] = (s.typed, g, false); actions[1] = .item(items[i].offset); items.remove(at: i)
         }
+        if let e = s.emoji { texts[2] = (e, "", false); actions[2] = .emoji }   // справа, как у Apple
         for k in [1, 0, 2] where actions[k] == nil && !items.isEmpty { let i = items.removeFirst(); texts[k] = (i.element.text, "", false); actions[k] = .item(i.offset) }
         middle = texts[1].map { $0.text + $0.tail } ?? ""
         let big = UIFont.systemFont(ofSize: Strip.words), room = slotWidth - 2 * Strip.gap, c = style.text
-        let f = big.withSize(Strip.size(texts.compactMap { t in t.map { (($0.text + $0.tail) as NSString).size(withAttributes: [.font: big]).width + ($0.back ? 22 : $0.tail.isEmpty ? 0 : 18) } }, room: room))
+        let f = big.withSize(Strip.size(texts.enumerated().compactMap { n, t in n == 2 && s.emoji != nil ? nil : t.map { (($0.text + $0.tail) as NSString).size(withAttributes: [.font: big]).width + ($0.back ? 22 : $0.tail.isEmpty ? 0 : 18) } }, room: room))
         for (i, b) in slots.enumerated() {
             let k = texts[i].map { "\($0.text)|\($0.tail)|\($0.back)|\(style.dark)|\(f.pointSize)" } ?? ""
             if drawn[i] != k {
@@ -129,7 +132,8 @@ final class Strip: UIView {
                     if x.back { m.append(Strip.arrow(f, c)); m.append(t("\u{2009}")) }; m.append(t(x.text))
                     if !x.tail.isEmpty { m.append(t(x.tail, 0.45)); m.append(NSAttributedString(string: "  ⇥", attributes: [.font: f.withSize(f.pointSize * 0.75), .foregroundColor: c.withAlphaComponent(0.45)])) }
                 }
-                b.setAttributedTitle(texts[i] == nil ? nil : m, for: .normal); b.accessibilityLabel = texts[i].map { $0.back ? "Вернуть " + $0.text : $0.text + $0.tail }
+                b.setAttributedTitle(texts[i] == nil ? nil : m, for: .normal); if i == 2, let e = s.emoji { b.setAttributedTitle(NSAttributedString(string: e, attributes: [.font: big.withSize(Strip.face)]), for: .normal) }
+                b.accessibilityLabel = texts[i].map { $0.back ? "Вернуть " + $0.text : $0.text + $0.tail }
             }
             b.isHidden = translating || (i == 1 && effect.playing)
         }

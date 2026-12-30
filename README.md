@@ -7,6 +7,8 @@
 - `Resources` — словари, собираются `tools/count_corpus.py` и `tools/build_dict.py`
 - `Resources/ru.grams` — какие слова идут друг за другом (пары и тройки из диалогов), обучается `tools/train_lm.cpp`. Собирается под конкретный `ru.klx`: пересобрал словарь — пересобери и модель
 - `Resources/commas.bin` — модель запятых, обучается `tools/train_commas.cpp`; `Resources/tsya.bin` — «тся» или «ться», та же программа с `-DTSYA`
+- `Resources/hints.txt` — какой эмодзи предлагать к слову: `tools/emoji_hints.py`, главный список в `tools/emoji_words.txt`
+- `Resources/emoji.bin` — модель «фраза → эмодзи»: `tools/emoji_phrases.py`, `tools/train_emoji.cpp`, учебный список `tools/emoji_soft.txt`
 - `Resources/emoji.txt` — эмодзи в порядке родного меню и слова для поиска: `tools/emoji.py`, порядок снимает `tools/emoji_order.m` на macOS
 - Качество меряет `klava-eval`: `cd Core && swift run -c release klava-eval ../Resources фразы.txt balance touch`
 - IPA без подписи собирает GitHub Actions (`tools/make_ipa.sh`), ставить через AltStore или Sideloadly

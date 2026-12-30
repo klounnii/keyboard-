@@ -18,6 +18,8 @@ public struct Suggestions: Equatable, Sendable {
     public var typed = "", items: [Item] = []
     /// Недописанный хвост слова, когда продолжение почти очевидно.
     public var ghost: String?
+    /// Эмодзи к слову и сколько букв он заменит.
+    public var emoji: String?, drop = 0
     public init() {}
 }
 

@@ -54,6 +54,11 @@ enum EmojiBook {
         get { UserDefaults.standard.dictionary(forKey: "emojiTones") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "emojiTones") }
     }
+    /// Из подходящих к слову — тот, что человек ставит чаще, и с его тоном кожи.
+    static func favorite(_ e: [String]) -> String? {
+        let s = scores, t = tones; guard let first = e.first else { return nil }
+        let best = e.dropFirst().reduce(first) { (s[$1] ?? 0) > (s[$0] ?? 0) + 1 ? $1 : $0 }; return t[best] ?? best
+    }
     static func find(_ q: String, in book: [Section], limit: Int = 60) -> [Item] {
         let ws = q.lowercased().replacingOccurrences(of: "ё", with: "е").split(separator: " ").map { Array($0.utf8) }; guard !ws.isEmpty else { return [] }
         // Слово целиком, потом любимые эмодзи (на «серд» первым идёт ❤️, а не 😠), потом остальные. Любимые впереди и среди точных.

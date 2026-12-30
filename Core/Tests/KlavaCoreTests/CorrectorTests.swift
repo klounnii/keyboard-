@@ -253,4 +253,24 @@ final class CorrectorTests: XCTestCase {
         for b in ["", "п", "по", "при", "что ", "я думаю что ", "я думаю что п", "если хочешь то при", "с", "не "] { for _ in 0..<3 { let s = DispatchTime.now().uptimeNanoseconds; _ = c.nextLetters(b, lang: .ru); worst = max(worst, Double(DispatchTime.now().uptimeNanoseconds - s) / 1e6) } }
         print("зоны нажатия: худшее время \(worst) мс"); XCTAssertLessThan(worst, 60)   // отладочная сборка; в выпуске в десятки раз быстрее
     }
+    /// Эмодзи к слову: каждая строка файла находится, падежи узнаются, чужие слова молчат.
+    func testEmojiHints() throws {
+        let h = try XCTUnwrap(Hints(path: CorrectorTests.res + "/hints.txt")), lines = try String(contentsOfFile: CorrectorTests.res + "/hints.txt", encoding: .utf8).split(separator: "\n")
+        XCTAssertGreaterThan(lines.count, 5000)
+        for l in lines { let p = l.split(separator: "\t"); XCTAssertEqual(h.find(String(p[0])), p[1].split(separator: " ").map(String.init), String(l)) }
+        for w in ["кинжал", "Кинжалом", "кинжалы"] { XCTAssertEqual(h.find(w).first, "🗡️", w) }
+        for w in ["", "к", "кинжа", "который", "есть", "душа", "ааа", "яяяяя", "qqqq"] { XCTAssertEqual(h.find(w), [], w) }
+        let a = try XCTUnwrap(h.suggest("мой кинжал")); XCTAssertEqual(a.emoji, ["🗡️"]); XCTAssertEqual(a.drop, 6)
+        XCTAssertEqual(h.suggest("мой кинжал ")?.drop, 0); XCTAssertEqual(h.suggest("кинжвл", fixed: "кинжал")?.drop, 6); XCTAssertNil(h.suggest("кинжал  ")); XCTAssertNil(h.suggest("кинжал. ")); XCTAssertNil(h.suggest(""))
+        let b = try XCTUnwrap(h.suggest("ну доброе утро")); XCTAssertEqual(b.emoji.first, "🌞"); XCTAssertEqual(b.drop, 11)
+    }
+    /// Модель «фраза → эмодзи»: понимает смысл, молчит на обычных фразах, не падает на мусоре и быстрая.
+    func testEmojiMood() throws {
+        let m = try XCTUnwrap(Mood(path: CorrectorTests.res + "/emoji.bin")); func top(_ s: String) -> String? { m.guess(s).first?.emoji }
+        XCTAssertEqual(top("погнали на тренировку"), "🏋️"); XCTAssertEqual(top("там такой ливень"), "🌧️"); XCTAssertEqual(top("Это было очень смешно!"), "😂"); XCTAssertEqual(top("скинь ссылку. там такой ливень "), "🌧️")
+        for s in ["", " ", "...", "123", "😂😂", "что ты сказал", "это не так", String(repeating: "ъ", count: 900)] { XCTAssertEqual(m.guess(s), [], s) }
+        XCTAssertEqual(Mood.words("раз. Ещё два,  три!! "), ["три", "два", "еще"]); XCTAssertEqual(Mood.words("раз 😂 два"), ["два"])
+        let t = Date(); for _ in 0..<100 { _ = m.guess("мы завтра поедем на море купаться и загорать") }; XCTAssertLessThan(Date().timeIntervalSince(t), 2)
+        XCTAssertNil(Mood(path: CorrectorTests.res + "/ru.klx"))
+    }
 }
