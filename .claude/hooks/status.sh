@@ -1,6 +1,6 @@
 #!/bin/bash
 # Статус чата для виджета на iPhone и уведомление, когда работа закончена.
-# Наружу уходит только состояние и ссылка на чат: ни названия, ни текста.
+# Наружу уходит только состояние, ссылка на чат и проценты лимитов: ни названия, ни текста.
 # Адрес берётся из переменной окружения KLOD_STATUS_TOPIC, в репозитории его нет: он открытый.
 # Без переменной или вне облака скрипт молчит. Работе Claude он не мешает: всегда выходит с 0.
 [ -n "$KLOD_STATUS_TOPIC" ] && [ -n "$CLAUDE_CODE_REMOTE_SESSION_ID" ] || exit 0
@@ -38,9 +38,24 @@ case "$1" in
   *) exit 0 ;;
 esac
 
-jq -nc --arg topic "$topic" --arg title "$title" --arg message "$text" \
-  --arg click "https://claude.ai/code/$id" --argjson priority "$priority" \
-  '{topic: $topic, title: $title, message: $message, click: $click, priority: $priority}' |
-  curl -sS -m 8 --retry 2 -o /dev/null -H 'Content-Type: application/json' --data-binary @- \
-    "${KLOD_STATUS_URL:-https://ntfy.sh}" 2>/dev/null
+send() {  # адрес, заголовок, текст, важность
+  jq -nc --arg topic "$1" --arg title "$2" --arg message "$3" --argjson priority "$4" \
+    --arg click "https://claude.ai/code/$id" \
+    '{topic: $topic, title: $title, message: $message, click: $click, priority: $priority}' |
+    curl -sS -m 8 --retry 2 -o /dev/null -H 'Content-Type: application/json' --data-binary @- \
+      "${KLOD_STATUS_URL:-https://ntfy.sh}" 2>/dev/null
+}
+send "$topic" "$title" "$text" "$priority"
+
+# Лимиты приходят только вместе с ответом модели, поэтому задаём самой лёгкой один вопрос в слово
+# (около 1200 токенов), не чаще раза в 3 минуты на чат. Без настроек проекта, чтобы хуки не звали сами себя.
+[ "$1" = wait ] && exit 0
+asked="${TMPDIR:-/tmp}/klod-limits-$id"
+[ -n "$(find "$asked" -mmin -3 2>/dev/null)" ] && exit 0
+touch "$asked"
+limits=$(cd "${TMPDIR:-/tmp}" && timeout 40 claude -p ok --model haiku --tools "" --system-prompt "Reply with: ok" \
+    --strict-mcp-config --setting-sources "" --no-session-persistence --output-format stream-json --verbose </dev/null 2>/dev/null |
+  jq -rs '[.[] | select(.type == "rate_limit_event") | .rate_limit_info.unifiedWindows // empty] | last // empty
+    | [(.five_hour | select(.) | "5h \(.utilization * 100 | round) \(.resetsAt)"), (.seven_day | select(.) | "7d \(.utilization * 100 | round) \(.resetsAt)")] | join(" ")' 2>/dev/null)
+if [ -n "$limits" ]; then send "$KLOD_STATUS_TOPIC-run" "Лимиты" "$limits" 1; else rm -f "$asked"; fi   # не вышло: спросит в следующий раз
 exit 0
