@@ -247,12 +247,6 @@ final class KeyboardTests: XCTestCase {
         type("который"); brain.flush(); XCTAssertNil(brain.strip.emoji)
         brain.settings.emojiHints = false; type(" кинжал"); brain.flush(); XCTAssertNil(brain.strip.emoji)
     }
-    /// Эмодзи по смыслу фразы: слово остаётся на месте, эмодзи встаёт за ним, второй раз не лезет.
-    func testEmojiForPhrase() {
-        XCTAssertNotNil(Store.mood()); type("погнали на тренировку сегодня"); brain.flush(); let e = brain.strip.emoji; XCTAssertEqual(e, "🏋️"); brain.strip.onTap?(.emoji)
-        XCTAssertEqual(field.before, "погнали на тренировку сегодня 🏋️ "); brain.flush(); XCTAssertNil(brain.strip.emoji); type("и"); brain.flush(); XCTAssertNil(brain.strip.emoji)
-    }
-    func testEmojiKeepsQuiet() { for s in ["я не знаю что это такое ", "он там был вчера с ними ", "как это работает "] { field.before = ""; type(s); brain.flush(); XCTAssertNil(brain.strip.emoji, s) } }
     /// В слове опечатка — эмодзи всё равно узнаётся, исправление остаётся на месте.
     func testEmojiForTypo() { type("сабака"); brain.flush(); XCTAssertEqual(brain.strip.emoji, "🐶"); type(" "); XCTAssertEqual(field.before, "собака ") }
     /// Выбрал в полоске другое слово вместо опечатки — в следующий раз оно встанет само.

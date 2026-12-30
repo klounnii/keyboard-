@@ -24,7 +24,7 @@ final class ShotTests: XCTestCase {
             func snap(_ s: String) { brain.flush(); host.layoutIfNeeded(); brain.keys.layoutIfNeeded(); save(host, "kb-\(n)-\(s)") }
             field.before = "Добрый в"; brain.contextChanged(external: true); snap("ghost")
             field.before = "Ну прмвет"; brain.contextChanged(external: true); snap("fix")
-            for (i, t) in ["мой кинжал", "Мы поехали на тренировку ", "сабака"].enumerated() { field.before = t; brain.contextChanged(external: true); snap("emoji-word-\(i)") }
+            for (i, t) in ["мой кинжал", "Купил торт ", "сабака"].enumerated() { field.before = t; brain.contextChanged(external: true); snap("emoji-word-\(i)") }
             brain.keys.previewPopup("п"); snap("popup"); brain.keys.previewPopup("й"); snap("popup-top"); brain.keys.popup.isHidden = true; brain.keys.page = .numbers; snap("numbers"); brain.keys.page = .letters
             brain.keys.lang = .en; field.before = ""; brain.contextChanged(external: true); snap("en"); brain.keys.lang = .ru
         }

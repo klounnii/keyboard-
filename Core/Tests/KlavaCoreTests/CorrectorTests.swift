@@ -264,13 +264,4 @@ final class CorrectorTests: XCTestCase {
         XCTAssertEqual(h.suggest("мой кинжал ")?.drop, 0); XCTAssertEqual(h.suggest("кинжвл", fixed: "кинжал")?.drop, 6); XCTAssertNil(h.suggest("кинжал  ")); XCTAssertNil(h.suggest("кинжал. ")); XCTAssertNil(h.suggest(""))
         let b = try XCTUnwrap(h.suggest("ну доброе утро")); XCTAssertEqual(b.emoji.first, "🌞"); XCTAssertEqual(b.drop, 11)
     }
-    /// Модель «фраза → эмодзи»: понимает смысл, молчит на обычных фразах, не падает на мусоре и быстрая.
-    func testEmojiMood() throws {
-        let m = try XCTUnwrap(Mood(path: CorrectorTests.res + "/emoji.bin")); func top(_ s: String) -> String? { m.guess(s).first?.emoji }
-        XCTAssertEqual(top("погнали на тренировку"), "🏋️"); XCTAssertEqual(top("там такой ливень"), "🌧️"); XCTAssertEqual(top("Это было очень смешно!"), "😂"); XCTAssertEqual(top("скинь ссылку. там такой ливень "), "🌧️")
-        for s in ["", " ", "...", "123", "😂😂", "что ты сказал", "это не так", String(repeating: "ъ", count: 900)] { XCTAssertEqual(m.guess(s), [], s) }
-        XCTAssertEqual(Mood.words("раз. Ещё два,  три!! "), ["три", "два", "еще"]); XCTAssertEqual(Mood.words("раз 😂 два"), ["два"])
-        let t = Date(); for _ in 0..<100 { _ = m.guess("мы завтра поедем на море купаться и загорать") }; XCTAssertLessThan(Date().timeIntervalSince(t), 2)
-        XCTAssertNil(Mood(path: CorrectorTests.res + "/ru.klx"))
-    }
 }

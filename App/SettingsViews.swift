@@ -130,7 +130,7 @@ struct MoreSettings: View {
                 }
                 Section {
                     Row("Вставка скопированного", "Появляется над клавишами на 3 минуты. Чтобы iOS не спрашивала разрешение каждый раз: Настройки → Клава → Вставка из других приложений → Разрешить", $m.settings.clipboard)
-                    Row("Умные эмодзи", "Пишешь «кинжал», справа появляется 🗡️: сразу он заменит слово, после пробела встанет рядом. К фразе эмодзи подбирает нейросеть прямо на телефоне, текст никуда не уходит", $m.settings.emojiHints)
+                    Row("Эмодзи к слову", "Пишешь «кинжал», справа появляется 🗡️. Нажмёшь сразу — встанет вместо слова, после пробела — рядом с ним", $m.settings.emojiHints)
                     Row("Переводчик Google", "Кнопка слева над клавишами", $m.settings.translator)
                     Picker("Переводить на", selection: $m.settings.translateTo) { ForEach(Translator.languages.filter { $0.code != "ru" }, id: \.code) { Text($0.name).tag($0.code) } }
                     SecureField("Свой ключ Google Cloud (не обязательно)", text: $m.settings.googleKey).textInputAutocapitalization(.never).autocorrectionDisabled()
