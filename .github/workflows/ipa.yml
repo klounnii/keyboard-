@@ -1,9 +1,26 @@
 # Только файл для установки, без проверок. Машин macOS часто не хватает, поэтому просим сразу разные: какая освободится первой.
 name: IPA быстро
-on: workflow_dispatch
-permissions: { contents: read }
+on:
+  workflow_dispatch:
+    inputs:
+      artifact: { description: "Номер готового файла: только отправить его в Telegram, без сборки", default: "" }
+      version: { description: "Версия этого файла", default: "" }
+permissions: { contents: read, actions: read }
 jobs:
+  send:
+    if: inputs.artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Отправить готовый файл владельцу в Telegram
+        env: { TG_BOT_TOKEN: "${{ secrets.TG_BOT_TOKEN }}", TG_CHAT_ID: "${{ secrets.TG_CHAT_ID }}", GH_TOKEN: "${{ github.token }}", FILE: "${{ inputs.artifact }}", VER: "${{ inputs.version }}" }
+        run: |
+          [[ $FILE =~ ^[0-9]+$ && $VER =~ ^[0-9.]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$FILE/zip" > k.ipa; unzip -tq k.ipa; unzip -l k.ipa | grep -q Payload/Klava.app/Info.plist
+          bash tools/send_ipa.sh k.ipa "$VER"
   ipa:
+    if: inputs.artifact == ''
     strategy:
       fail-fast: false
       matrix: { os: [macos-26-intel, macos-15-intel, macos-26, macos-15] }
@@ -21,7 +38,13 @@ jobs:
         run: |
           unzip -tq build/Klava.ipa
           v=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1); f="build/Klava-$v-${{ matrix.os }}.ipa"
-          mv build/Klava.ipa "$f"; shasum -a 256 "$f"; ls -l "$f"; echo "IPA=$f" >> "$GITHUB_ENV"
+          mv build/Klava.ipa "$f"; shasum -a 256 "$f"; ls -l "$f"; echo "IPA=$f" >> "$GITHUB_ENV"; echo "VER=$v" >> "$GITHUB_ENV"
       # Без zip: на iPhone скачивается сразу .ipa
       - uses: actions/upload-artifact@v7
+        id: file
         with: { path: "${{ env.IPA }}", archive: false, if-no-files-found: error }
+      # Файл уже выложен, поэтому сбой Telegram сборку не портит.
+      - name: Отправить владельцу в Telegram
+        continue-on-error: true
+        env: { TG_BOT_TOKEN: "${{ secrets.TG_BOT_TOKEN }}", TG_CHAT_ID: "${{ secrets.TG_CHAT_ID }}", GH_TOKEN: "${{ github.token }}", ARTIFACT_ID: "${{ steps.file.outputs.artifact-id }}" }
+        run: bash tools/send_ipa.sh "$IPA" "$VER"
